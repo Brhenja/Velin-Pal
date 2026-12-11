@@ -22,7 +22,7 @@ jobs:
           bin=target/x86_64-unknown-linux-musl/release/velin-pal
           qemu-x86_64 -cpu Westmere "$bin" info | tee info.txt
           grep -qx 'AVX: no' info.txt
-          qemu-x86_64 -cpu Westmere "$bin" ayuda
+          qemu-x86_64 -cpu Westmere "$bin" pensa hola
       # tar conserva el permiso de ejecución; el zip de GitHub no.
       - run: tar -czf velin-pal-linux-x86_64.tar.gz -C target/x86_64-unknown-linux-musl/release velin-pal
       - uses: actions/upload-artifact@v7

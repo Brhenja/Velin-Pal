@@ -128,7 +128,7 @@ pub fn interpretar(texto: &str) -> Orden {
 }
 
 /// Minúsculas y sin acentos (la ñ se conserva).
-fn normalizar(texto: &str) -> String {
+pub fn normalizar(texto: &str) -> String {
     texto
         .to_lowercase()
         .chars()

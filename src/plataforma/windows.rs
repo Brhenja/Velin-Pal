@@ -1,8 +1,17 @@
 //! Declaraciones a mano de las funciones de Windows, para no usar crates.
 
-use std::ffi::c_void;
+use std::env;
+use std::ffi::{c_void, OsString};
+use std::fs;
+use std::io;
 use std::mem::size_of;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+use std::ptr;
 use std::time::Duration;
+
+use crate::apps::App;
+use crate::orden::Carpeta;
 
 #[repr(C)]
 #[derive(Default)]
@@ -77,4 +86,168 @@ pub fn tiempo_cpu() -> Option<Duration> {
         )
     };
     (bien != 0).then(|| Duration::from_nanos((nucleo.unidades() + usuario.unidades()) * 100))
+}
+
+#[repr(C)]
+struct Guid(u32, u16, u16, [u8; 8]);
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHGetKnownFolderPath(
+        id: *const Guid,
+        opciones: u32,
+        token: *mut c_void,
+        ruta: *mut *mut u16,
+    ) -> i32;
+    fn ShellExecuteW(
+        ventana: *mut c_void,
+        operacion: *const u16,
+        archivo: *const u16,
+        parametros: *const u16,
+        carpeta: *const u16,
+        mostrar: i32,
+    ) -> isize;
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(reservado: *mut c_void, modo: u32) -> i32;
+    fn CoTaskMemFree(puntero: *mut c_void);
+}
+
+/// Pregunta a Windows, así funciona aunque la carpeta esté en OneDrive.
+pub fn carpeta(cual: Carpeta) -> Option<PathBuf> {
+    #[rustfmt::skip]
+    let id = match cual {
+        Carpeta::Personal => Guid(0x5E6C858F, 0x0E22, 0x4760, [0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73]),
+        Carpeta::Escritorio => Guid(0xB4BFCC3A, 0xDB2C, 0x424C, [0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41]),
+        Carpeta::Descargas => Guid(0x374DE290, 0x123F, 0x4565, [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B]),
+        Carpeta::Documentos => Guid(0xFDD39AD0, 0x238F, 0x46AF, [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7]),
+        Carpeta::Imagenes => Guid(0x33E28130, 0x4E1E, 0x4676, [0x83, 0x5A, 0x98, 0x39, 0x5C, 0x3B, 0xC3, 0xBB]),
+        Carpeta::Musica => Guid(0x4BD8D571, 0x6D19, 0x48D3, [0xBE, 0x97, 0x42, 0x22, 0x20, 0x08, 0x0E, 0x43]),
+        Carpeta::Videos => Guid(0x18989B1D, 0x99B5, 0x455B, [0x84, 0x1C, 0xAB, 0x7C, 0x74, 0xE4, 0xDD, 0xFC]),
+    };
+    let mut puntero: *mut u16 = ptr::null_mut();
+    // SAFETY: Windows entrega una cadena terminada en cero, que se copia y se
+    // libera con CoTaskMemFree (también si la llamada falla).
+    unsafe {
+        let estado = SHGetKnownFolderPath(&id, 0, ptr::null_mut(), &mut puntero);
+        let ruta = (estado == 0 && !puntero.is_null()).then(|| {
+            let mut largo = 0;
+            while *puntero.add(largo) != 0 {
+                largo += 1;
+            }
+            PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(
+                puntero, largo,
+            )))
+        });
+        CoTaskMemFree(puntero.cast());
+        ruta
+    }
+}
+
+pub fn carpeta_datos() -> Option<PathBuf> {
+    env::var_os("APPDATA").map(|r| PathBuf::from(r).join("velin-pal"))
+}
+
+/// Herramientas de Windows que no siempre tienen acceso directo.
+const INCLUIDAS: &[(&str, &str)] = &[
+    ("Paint", "mspaint.exe"),
+    ("Panel de control", "control.exe"),
+    ("Administrador de dispositivos", "devmgmt.msc"),
+    ("PowerShell", r"WindowsPowerShell\v1.0\powershell.exe"),
+    ("Bloc de notas", "notepad.exe"),
+    ("Calculadora", "calc.exe"),
+    ("Administrador de tareas", "taskmgr.exe"),
+];
+
+/// Las herramientas incluidas más los accesos directos del menú Inicio y del
+/// Escritorio.
+pub fn aplicaciones() -> Vec<App> {
+    let mut apps = Vec::new();
+    if let Some(raiz) = env::var_os("SystemRoot") {
+        let sistema = PathBuf::from(raiz).join("System32");
+        for (nombre, archivo) in INCLUIDAS {
+            let ruta = sistema.join(archivo);
+            if ruta.is_file() {
+                apps.push(app(nombre.to_string(), ruta));
+            }
+        }
+    }
+    for variable in ["APPDATA", "ProgramData"] {
+        if let Some(base) = env::var_os(variable) {
+            let menu = PathBuf::from(base).join(r"Microsoft\Windows\Start Menu\Programs");
+            accesos(&menu, 4, &mut apps);
+        }
+    }
+    if let Some(escritorio) = carpeta(Carpeta::Escritorio) {
+        accesos(&escritorio, 0, &mut apps);
+    }
+    if let Some(publico) = env::var_os("PUBLIC") {
+        accesos(&PathBuf::from(publico).join("Desktop"), 0, &mut apps);
+    }
+    apps
+}
+
+fn app(nombre: String, ruta: PathBuf) -> App {
+    App {
+        nombre,
+        ruta,
+        comando: Vec::new(),
+    }
+}
+
+fn accesos(carpeta: &Path, niveles: u8, apps: &mut Vec<App>) {
+    let Ok(entradas) = fs::read_dir(carpeta) else {
+        return;
+    };
+    for entrada in entradas.flatten() {
+        let ruta = entrada.path();
+        if ruta.is_dir() {
+            if niveles > 0 {
+                accesos(&ruta, niveles - 1, apps);
+            }
+        } else if ruta
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
+        {
+            if let Some(nombre) = ruta.file_stem() {
+                apps.push(app(nombre.to_string_lossy().into_owned(), ruta.clone()));
+            }
+        }
+    }
+}
+
+/// Abre una ruta como lo haría un doble clic. No interpreta comandos.
+fn doble_clic(ruta: &Path) -> io::Result<()> {
+    let archivo: Vec<u16> = ruta.as_os_str().encode_wide().chain([0]).collect();
+    let operacion: Vec<u16> = "open".encode_utf16().chain([0]).collect();
+    // SAFETY: las dos cadenas terminan en cero y viven durante la llamada.
+    let estado = unsafe {
+        // Apartamento de un hilo y sin DDE, como recomienda la documentación.
+        CoInitializeEx(ptr::null_mut(), 0x2 | 0x4);
+        ShellExecuteW(
+            ptr::null_mut(),
+            operacion.as_ptr(),
+            archivo.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            1,
+        )
+    };
+    if estado > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "Windows devolvió el código {estado}"
+        )))
+    }
+}
+
+pub fn abrir_aplicacion(app: &App) -> io::Result<()> {
+    doble_clic(&app.ruta)
+}
+
+pub fn abrir_carpeta(ruta: &Path) -> io::Result<()> {
+    doble_clic(ruta)
 }

@@ -1,29 +1,34 @@
 # Velin Pal
 
 Asistente de escritorio para terminal, en español rioplatense. Escrito en Rust,
-sin crates externos y sin conexión.
+sin crates externos y sin conexión, para una PC modesta sin AVX.
 
-Estado: **etapa 1**. Entiende pedidos para abrir, buscar, ordenar y deshacer, y
-dice qué haría. Todavía no ejecuta ninguno.
+## Qué hace
 
-## Descargar
+- Abre aplicaciones y carpetas.
+- Busca archivos y carpetas por nombre en tu carpeta personal.
+- Si no entiende tus palabras, una red neuronal propia intenta adivinar, te
+  pregunta y aprende de la respuesta.
+- Todavía no ordena ni mueve archivos. Nunca borra.
+
+## Cómo piensa
+
+1. Reglas (`src/orden.rs`) para los pedidos claros.
+2. Red neuronal (`src/red.rs`): trozos de palabras → 24 neuronas → intención.
+   Se entrena en el momento, solo cuando hace falta, con `src/ejemplos.txt` más
+   lo que le enseñaste (`aprendido.txt`; podés abrirlo y corregirlo).
+
+## Descargar y probar
 
 En la pestaña **Actions**, abrí la última ejecución de «Compilar» y bajá el
-archivo de tu sistema, al final de la página.
-
-## Probar
-
-antiX (en la carpeta donde descargaste):
+archivo de tu sistema. En antiX, además del zip hay que extraer el `.tar.gz`:
 
     unzip velin-pal-linux-x86_64.zip
     tar -xzf velin-pal-linux-x86_64.tar.gz
-    ./velin-pal info
     ./velin-pal
 
-Windows 10 (PowerShell, después de extraer el zip):
+Cosas para probar:
 
-    .\velin-pal.exe info
-    .\velin-pal.exe
-
-Dentro del programa, escribí `medir`, esperá un minuto y volvé a escribir
-`medir`: la «CPU usada» casi no tiene que cambiar.
+    pensa tengo el escritorio hecho un lio
+    quiero dibujar algo en el paint
+    abrime el navegador

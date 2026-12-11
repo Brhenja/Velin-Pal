@@ -1,0 +1,108 @@
+# intención|frase
+abrir|abrime thorium
+abrir|abri paint
+abrir|abri el panel de control
+abrir|abri descargas
+abrir|abrir el navegador
+abrir|quiero entrar a descargas
+abrir|quiero usar paint
+abrir|necesito el navegador
+abrir|poneme el navegador
+abrir|lanza el juego
+abrir|ejecuta velin launcher
+abrir|inicia powershell
+abrir|arranca thorium
+abrir|mostrame mi carpeta personal
+abrir|quiero ver mis documentos
+abrir|dale al launcher
+abrir|metete en el panel de control
+abrir|prendeme el reproductor de musica
+abrir|quiero navegar
+abrir|quiero dibujar algo
+abrir|llevame a las imagenes
+abrir|podes abrirme la calculadora
+buscar|busca el txt que dice contraseñas
+buscar|busca el zip de mods
+buscar|busca la carpeta de velin
+buscar|donde esta el pdf de historia
+buscar|donde deje la tarea
+buscar|no encuentro el archivo de mods
+buscar|necesito encontrar mi curriculum
+buscar|fijate si tengo un zip de texturas
+buscar|tenes idea donde guarde las fotos
+buscar|quiero encontrar el instalador
+buscar|ubicame el documento del colegio
+buscar|rastrea el archivo de notas
+buscar|se me perdio el pdf
+buscar|en que carpeta esta el mundo de minecraft
+buscar|hay algun archivo que se llame factura
+buscar|encontrame las capturas
+buscar|andá a buscar el video
+ordenar|ordena el escritorio
+ordenar|ordena descargas
+ordenar|ordena mi carpeta personal
+ordenar|el escritorio es un quilombo
+ordenar|descargas esta re desordenado
+ordenar|acomoda mis documentos
+ordenar|limpia un poco el escritorio
+ordenar|poneme en orden las descargas
+ordenar|organiza las imagenes
+ordenar|hace orden en el escritorio
+ordenar|clasifica los archivos de descargas
+ordenar|tengo todo mezclado en documentos
+ordenar|arreglame este desorden
+ordenar|junta los archivos por tipo
+deshacer|desace la ordenada de escritorio
+deshacer|deshace eso
+deshacer|volve a como estaba antes
+deshacer|deja todo como estaba
+deshacer|me arrepenti, volve atras
+deshacer|reverti el ultimo cambio
+deshacer|devolve los archivos a su lugar
+deshacer|cancela lo que ordenaste
+deshacer|no me gusto como quedo, ponelo como antes
+deshacer|restaura el escritorio
+saludo|hola
+saludo|holaa
+saludo|buenas
+saludo|buen dia
+saludo|buenas tardes
+saludo|buenas noches
+saludo|que onda
+saludo|como andas
+saludo|como estas
+saludo|que haces
+saludo|todo bien
+gracias|gracias
+gracias|muchas gracias
+gracias|genial gracias
+gracias|sos un capo
+gracias|joya
+gracias|buenisimo
+gracias|excelente laburo
+gracias|te re quiero
+gracias|bien hecho
+identidad|quien sos
+identidad|que sos
+identidad|como te llamas
+identidad|que podes hacer
+identidad|para que servis
+identidad|sos una ia
+identidad|contame de vos
+identidad|que sabes hacer
+nada|que hora es
+nada|como esta el clima
+nada|contame un chiste
+nada|cuanto es dos mas dos
+nada|quien gano el partido
+nada|apaga la computadora
+nada|mandale un mensaje a mi mama
+nada|que dia es hoy
+nada|traducime esto al ingles
+nada|haceme la tarea de matematica
+nada|subi el volumen
+nada|asdasd
+nada|jajaja
+nada|no se
+nada|pone una alarma
+nada|comprame una pizza
