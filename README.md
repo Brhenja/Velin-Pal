@@ -3,7 +3,8 @@
 Asistente de escritorio para terminal, en español rioplatense. Escrito en Rust,
 sin crates externos y sin conexión.
 
-Estado: **etapa 0**. Todavía no abre, busca ni ordena nada: solo mide su consumo.
+Estado: **etapa 1**. Entiende pedidos para abrir, buscar, ordenar y deshacer, y
+dice qué haría. Todavía no ejecuta ninguno.
 
 ## Descargar
 

@@ -1,4 +1,4 @@
-//! Velin Pal, etapa 0: esqueleto de la terminal y medición de recursos.
+//! Velin Pal, etapa 1: entiende las órdenes, pero todavía no las ejecuta.
 
 mod orden;
 mod plataforma;
@@ -7,7 +7,7 @@ use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use orden::Orden;
+use orden::{Orden, Tipo};
 
 fn main() -> ExitCode {
     let inicio = Instant::now();
@@ -38,6 +38,7 @@ fn una_orden(texto: &str, inicio: Instant) -> io::Result<ExitCode> {
     ejecutar(&orden, inicio, &mut io::stdout())?;
     Ok(match orden {
         Orden::Desconocida => ExitCode::from(2),
+        Orden::Rechazada => ExitCode::from(3),
         _ => ExitCode::SUCCESS,
     })
 }
@@ -74,6 +75,11 @@ fn interactivo(inicio: Instant) -> io::Result<ExitCode> {
 fn ejecutar(orden: &Orden, inicio: Instant, salida: &mut impl Write) -> io::Result<()> {
     match orden {
         Orden::Ayuda => {
+            writeln!(
+                salida,
+                "Entiendo pedidos para abrir, buscar, ordenar y deshacer."
+            )?;
+            writeln!(salida, "Por ahora solo digo qué entendí, sin hacerlo.")?;
             writeln!(salida, "ayuda  muestra esto")?;
             writeln!(salida, "info   datos del sistema y del procesador")?;
             writeln!(salida, "medir  RAM, CPU y tiempo de este proceso")?;
@@ -82,7 +88,42 @@ fn ejecutar(orden: &Orden, inicio: Instant, salida: &mut impl Write) -> io::Resu
         Orden::Info => info(salida),
         Orden::Medir => medir(inicio, salida),
         Orden::Salir => Ok(()),
+        Orden::AbrirCarpeta(c) => entendi(salida, &format!("abrir {}", c.nombre())),
+        Orden::AbrirAplicacion(nombre) => {
+            entendi(salida, &format!("abrir la aplicación «{nombre}»"))
+        }
+        Orden::Buscar { tipo, palabras } => entendi(salida, &describir_busqueda(tipo, palabras)),
+        Orden::Ordenar(c) => entendi(
+            salida,
+            &format!(
+                "ordenar {}, con vista previa, confirmación y posibilidad de deshacer",
+                c.nombre()
+            ),
+        ),
+        Orden::Deshacer(Some(c)) => entendi(
+            salida,
+            &format!("deshacer el último ordenamiento de {}", c.nombre()),
+        ),
+        Orden::Deshacer(None) => entendi(salida, "deshacer la última operación"),
+        Orden::Rechazada => writeln!(salida, "No borro ni formateo nada."),
         Orden::Desconocida => writeln!(salida, "Todavía no sé hacer eso. Probá con «ayuda»."),
+    }
+}
+
+fn entendi(salida: &mut impl Write, que: &str) -> io::Result<()> {
+    writeln!(salida, "Entendí: {que}. (Todavía no lo hago.)")
+}
+
+fn describir_busqueda(tipo: &Tipo, palabras: &[String]) -> String {
+    let que = match tipo {
+        Tipo::Cualquiera => "archivos o carpetas".to_string(),
+        Tipo::Carpeta => "carpetas".to_string(),
+        Tipo::Extension(e) => format!("archivos .{e}"),
+    };
+    if palabras.is_empty() {
+        format!("buscar {que}")
+    } else {
+        format!("buscar {que} con «{}» en el nombre", palabras.join(" "))
     }
 }
 
