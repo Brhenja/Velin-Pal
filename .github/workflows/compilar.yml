@@ -1,0 +1,46 @@
+name: Compilar
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: cargo test --locked --target x86_64-unknown-linux-musl
+      - run: cargo build --locked --release --target x86_64-unknown-linux-musl
+      - name: Probar en una CPU emulada sin AVX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+          bin=target/x86_64-unknown-linux-musl/release/velin-pal
+          qemu-x86_64 -cpu Westmere "$bin" info | tee info.txt
+          grep -qx 'AVX: no' info.txt
+          qemu-x86_64 -cpu Westmere "$bin" ayuda
+      # tar conserva el permiso de ejecución; el zip de GitHub no.
+      - run: tar -czf velin-pal-linux-x86_64.tar.gz -C target/x86_64-unknown-linux-musl/release velin-pal
+      - uses: actions/upload-artifact@v7
+        with:
+          name: velin-pal-linux-x86_64
+          path: velin-pal-linux-x86_64.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    env:
+      # Incluye el runtime de C en el .exe: no hace falta instalar nada aparte.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked --target x86_64-pc-windows-msvc
+      - run: cargo build --locked --release --target x86_64-pc-windows-msvc
+      - run: target/x86_64-pc-windows-msvc/release/velin-pal.exe medir
+      - uses: actions/upload-artifact@v7
+        with:
+          name: velin-pal-windows-x86_64
+          path: target/x86_64-pc-windows-msvc/release/velin-pal.exe
