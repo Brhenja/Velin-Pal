@@ -31,6 +31,7 @@ fn main() -> ExitCode {
         entrada: io::stdin().lock(),
         salida: io::stdout(),
         conversando: argumentos.is_empty(),
+        ultima: None,
     };
 
     let resultado = if pal.conversando {
@@ -57,6 +58,8 @@ struct Pal<E: BufRead, S: Write> {
     salida: S,
     /// Falso si se pasó una sola orden por argumento: ahí no se pregunta nada.
     conversando: bool,
+    /// Última frase que quedó en manos de la red, para «corregir».
+    ultima: Option<String>,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -92,13 +95,44 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn atender(&mut self, texto: &str) -> io::Result<()> {
-        if let Some(frase) = normalizar(texto).strip_prefix("pensa ") {
-            return self.mostrar_pensamiento(frase);
+        let normal = normalizar(texto);
+        let (primera, resto) = normal.split_once(' ').unwrap_or((&normal, ""));
+        match primera {
+            "pensa" if resto.is_empty() => {
+                return self.decir("Poné una frase después: «pensa quiero dibujar».")
+            }
+            "pensa" => return self.mostrar_pensamiento(resto),
+            "apps" => return self.listar(resto),
+            "corregir" if resto.is_empty() => {
+                return match self.ultima.clone() {
+                    Some(frase) => self.ensenar(&frase),
+                    None => self.decir("Todavía no hay nada que corregir."),
+                }
+            }
+            _ => {}
         }
         match orden::interpretar(texto) {
-            Orden::Desconocida => self.adivinar(texto),
+            Orden::Desconocida => {
+                self.ultima = Some(texto.to_string());
+                self.adivinar(texto)
+            }
             orden => self.ejecutar(orden),
         }
+    }
+
+    /// Muestra las aplicaciones que encontró, para saber qué nombre pedir.
+    fn listar(&mut self, filtro: &str) -> io::Result<()> {
+        let mut nombres: Vec<String> = plataforma::aplicaciones()
+            .into_iter()
+            .map(|a| a.nombre)
+            .filter(|n| normalizar(n).contains(filtro))
+            .collect();
+        nombres.sort_by_key(|n| normalizar(n));
+        nombres.dedup();
+        for nombre in &nombres {
+            self.decir(&format!("  {nombre}"))?;
+        }
+        self.decir(&format!("{} aplicaciones.", nombres.len()))
     }
 
     fn ejecutar(&mut self, orden: Orden) -> io::Result<()> {
@@ -133,7 +167,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     fn abrir(&mut self, nombre: &str) -> io::Result<()> {
         let apps = plataforma::aplicaciones();
         match apps::elegir(&apps, nombre).as_slice() {
-            [] => self.decir(&format!("No encontré ninguna aplicación «{nombre}».")),
+            [] => self.decir(&format!(
+                "No encontré ninguna aplicación «{nombre}». Con «apps» ves las que conozco."
+            )),
             [app] => match plataforma::abrir_aplicacion(app) {
                 Ok(()) => self.decir(&format!("Abriendo {}.", app.nombre)),
                 Err(e) => self.decir(&format!("No pude abrir {}: {e}", app.nombre)),
@@ -152,14 +188,23 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         let Some(raiz) = plataforma::carpeta(orden::Carpeta::Personal) else {
             return self.decir("No encontré tu carpeta personal.");
         };
-        self.decir("Buscando por nombre en tu carpeta personal...")?;
+        self.decir("Buscando por nombre (hasta 1 minuto; Ctrl+C cierra)...")?;
         self.salida.flush()?;
-        let r = buscar::buscar(&raiz, tipo, palabras);
-        for ruta in &r.rutas {
-            self.decir(&format!("  {}", ruta.display()))?;
-        }
-        if r.rutas.is_empty() {
-            self.decir("No encontré nada.")?;
+        use orden::Carpeta::{Descargas, Documentos, Escritorio};
+        let primero: Vec<_> = [Escritorio, Descargas, Documentos]
+            .into_iter()
+            .filter_map(plataforma::carpeta)
+            .collect();
+        let salida = &mut self.salida;
+        let r = buscar::buscar(&primero, &raiz, tipo, palabras, |ruta| {
+            // Si falla la escritura, lo informa la línea siguiente.
+            let _ = writeln!(salida, "  {}", ruta.display());
+        });
+        if r.encontrados == 0 {
+            self.decir(&format!(
+                "No encontré nada ({} nombres mirados).",
+                r.mirados
+            ))?;
         }
         if r.incompleto {
             self.decir("(Corté antes de terminar: probá con un nombre más preciso.)")?;
@@ -202,10 +247,13 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 if !self.conversando {
                     return self.decir(&format!("Creo que querés {verbo}."));
                 }
-                let aviso = format!(
-                    "Creo que querés {verbo} ({:.0} % seguro). ¿Sí? (s/n) ",
-                    seguridad * 100.0
-                );
+                // Si se puede, pregunta por algo concreto.
+                let propuesta = match completar(texto, accion) {
+                    Some(Orden::AbrirAplicacion(nombre)) => format!("abrir {nombre}"),
+                    Some(Orden::AbrirCarpeta(c)) => format!("abrir {}", c.nombre()),
+                    _ => verbo.to_string(),
+                };
+                let aviso = format!("¿Querés {propuesta}? (s/n) ");
                 match self.preguntar(&aviso)?.map(|r| normalizar(&r)).as_deref() {
                     Some("s" | "si") => self.confirmada(texto, accion),
                     Some("n" | "no") => self.ensenar(texto),
@@ -263,6 +311,8 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         self.decir("Probá: «abrí paint», «buscá el zip de mods», «abrí descargas».")?;
         self.decir("Si hablás de otra forma, intento adivinar y aprendo de tu respuesta.")?;
         self.decir("pensa <frase>  muestra qué opina la red neuronal")?;
+        self.decir("corregir       enseñarle de nuevo la última frase dudosa")?;
+        self.decir("apps [texto]   aplicaciones que conozco")?;
         self.decir("info           datos del sistema y dónde guardo lo aprendido")?;
         self.decir("medir          RAM, CPU y tiempo de este proceso")?;
         self.decir("salir          termina")

@@ -44,6 +44,14 @@ const ALIAS: &[(&str, &[&str])] = &[
     ("terminal", &["powershell", "roxterm", "xterm"]),
 ];
 
+/// Lo que alguien quiere hacer y con qué se hace.
+const PARA: &[(&str, &str)] = &[
+    ("dibujar", "paint"),
+    ("navegar", "navegador"),
+    ("calcular", "calculadora"),
+    ("anotar", "bloc de notas"),
+];
+
 /// Coincidencias del mejor nivel encontrado. Vacío si no hay ninguna.
 pub fn elegir<'a>(apps: &'a [App], pedido: &str) -> Vec<&'a App> {
     let pedido = normalizar(pedido);
@@ -100,6 +108,9 @@ pub fn mencionada(apps: &[App], frase: &str) -> Option<String> {
     if let Some((alias, _)) = ALIAS.iter().find(|a| frase.contains(&format!(" {} ", a.0))) {
         return Some(alias.to_string());
     }
+    if let Some((_, app)) = PARA.iter().find(|a| frase.contains(&format!(" {} ", a.0))) {
+        return Some(app.to_string());
+    }
     apps.iter()
         .map(|a| normalizar(&a.nombre))
         .filter(|n| frase.contains(&format!(" {n} ")))
@@ -137,6 +148,10 @@ mod pruebas {
         assert_eq!(nombres(elegir(&apps, "velin")), ["Velin Launcher"]);
         assert_eq!(nombres(elegir(&apps, "navegador")), ["Thorium"]);
         assert!(elegir(&apps, "photoshop").is_empty());
+        assert_eq!(
+            mencionada(&apps, "quiero dibujar algo"),
+            Some("paint".into())
+        );
         assert_eq!(
             mencionada(&apps, "quiero usar el paint ya"),
             Some("paint".into())

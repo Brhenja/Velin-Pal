@@ -49,6 +49,16 @@ fn frases_nuevas() {
 }
 
 #[test]
+fn la_ultima_correccion_gana() {
+    let ruta = std::env::temp_dir().join(format!("velin-corr-{}.txt", std::process::id()));
+    let mut c = Cerebro::nuevo(Some(ruta.clone()));
+    c.aprender("mandale mecha", Nada).unwrap();
+    c.aprender("mandale mecha", Abrir).unwrap();
+    assert_eq!(c.pensar("mandale mecha")[0].0, Abrir);
+    let _ = fs::remove_file(ruta);
+}
+
+#[test]
 fn recuerda_una_correccion() {
     let ruta = std::env::temp_dir().join(format!("velin-pal-{}.txt", std::process::id()));
     let mut c = Cerebro::nuevo(Some(ruta.clone()));

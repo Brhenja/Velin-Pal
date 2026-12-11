@@ -180,6 +180,11 @@ pub fn aplicaciones() -> Vec<App> {
             accesos(&menu, 4, &mut apps);
         }
     }
+    // Lo anclado a la barra de tareas.
+    if let Some(base) = env::var_os("APPDATA") {
+        let barra = PathBuf::from(base).join(r"Microsoft\Internet Explorer\Quick Launch");
+        accesos(&barra, 3, &mut apps);
+    }
     if let Some(escritorio) = carpeta(Carpeta::Escritorio) {
         accesos(&escritorio, 0, &mut apps);
     }

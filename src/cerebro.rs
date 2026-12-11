@@ -1,5 +1,6 @@
 //! La parte que aprende: intenciones, ejemplos y memoria de correcciones.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -98,7 +99,9 @@ fn leer(texto: &str) -> impl Iterator<Item = (usize, String)> + '_ {
 fn entrenar(memoria: Option<&Path>) -> Red {
     let mut ejemplos: Vec<_> = leer(BASE).map(|(c, f)| (rasgos(&f), c)).collect();
     if let Some(texto) = memoria.and_then(|r| fs::read_to_string(r).ok()) {
-        for (clase, frase) in leer(&texto) {
+        // Si la misma frase se enseñó dos veces, vale la última.
+        let ultimas: BTreeMap<String, usize> = leer(&texto).map(|(c, f)| (f, c)).collect();
+        for (frase, clase) in ultimas {
             // Lo que enseñaste vos pesa triple.
             let x = rasgos(&frase);
             ejemplos.extend(std::iter::repeat_n((x, clase), 3));

@@ -8,57 +8,73 @@ use std::time::{Duration, Instant};
 use crate::orden::{normalizar, Tipo};
 
 const MAXIMO: usize = 20;
-const PLAZO: Duration = Duration::from_secs(10);
+const PLAZO: Duration = Duration::from_secs(60);
 /// Carpetas enormes que casi nunca interesan.
 const SALTEAR: &[&str] = &["appdata", "node_modules", "target", "$recycle.bin"];
 
 pub struct Resultado {
-    pub rutas: Vec<PathBuf>,
+    pub encontrados: usize,
+    /// Cuántos archivos y carpetas llegó a mirar.
+    pub mirados: usize,
     /// Se cortó por cantidad o por tiempo.
     pub incompleto: bool,
 }
 
-/// Recorre por niveles: lo menos escondido aparece primero. No sigue enlaces.
-pub fn buscar(raiz: &Path, tipo: &Tipo, palabras: &[String]) -> Resultado {
+/// Mira primero las carpetas `primero` y después el resto de `raiz`, por
+/// niveles. Avisa cada hallazgo apenas aparece. No sigue enlaces.
+pub fn buscar(
+    primero: &[PathBuf],
+    raiz: &Path,
+    tipo: &Tipo,
+    palabras: &[String],
+    mut hallazgo: impl FnMut(&Path),
+) -> Resultado {
     let inicio = Instant::now();
-    let mut pendientes = VecDeque::from([raiz.to_path_buf()]);
-    let mut rutas = Vec::new();
+    let mut r = Resultado {
+        encontrados: 0,
+        mirados: 0,
+        incompleto: false,
+    };
+    // Una cola para las preferidas y otra para todo lo demás.
+    let preferidas: VecDeque<PathBuf> = primero.iter().cloned().collect();
+    let resto = VecDeque::from([raiz.to_path_buf()]);
 
-    while let Some(carpeta) = pendientes.pop_front() {
-        let Ok(entradas) = fs::read_dir(&carpeta) else {
-            continue; // Sin permiso: se sigue con las demás.
-        };
-        for entrada in entradas.flatten() {
-            if rutas.len() == MAXIMO || inicio.elapsed() > PLAZO {
-                return Resultado {
-                    rutas,
-                    incompleto: true,
+    for (mut pendientes, es_resto) in [(preferidas, false), (resto, true)] {
+        while let Some(carpeta) = pendientes.pop_front() {
+            let Ok(entradas) = fs::read_dir(&carpeta) else {
+                continue; // Sin permiso: se sigue con las demás.
+            };
+            for entrada in entradas.flatten() {
+                if r.encontrados == MAXIMO || inicio.elapsed() > PLAZO {
+                    r.incompleto = true;
+                    return r;
+                }
+                r.mirados += 1;
+                let Ok(clase) = entrada.file_type() else {
+                    continue;
                 };
-            }
-            let Ok(clase) = entrada.file_type() else {
-                continue;
-            };
-            let nombre = normalizar(&entrada.file_name().to_string_lossy());
-            if nombre.starts_with('.') || clase.is_symlink() {
-                continue;
-            }
-            let es_del_tipo = match tipo {
-                Tipo::Cualquiera => true,
-                Tipo::Carpeta => clase.is_dir(),
-                Tipo::Extension(e) => clase.is_file() && nombre.ends_with(&format!(".{e}")),
-            };
-            if es_del_tipo && palabras.iter().all(|p| nombre.contains(p.as_str())) {
-                rutas.push(entrada.path());
-            }
-            if clase.is_dir() && !SALTEAR.contains(&nombre.as_str()) {
-                pendientes.push_back(entrada.path());
+                let nombre = normalizar(&entrada.file_name().to_string_lossy());
+                if nombre.starts_with('.') || clase.is_symlink() {
+                    continue;
+                }
+                let es_del_tipo = match tipo {
+                    Tipo::Cualquiera => true,
+                    Tipo::Carpeta => clase.is_dir(),
+                    Tipo::Extension(e) => clase.is_file() && nombre.ends_with(&format!(".{e}")),
+                };
+                // Las preferidas ya se recorrieron: no se repiten.
+                let ya_vista = es_resto && clase.is_dir() && primero.contains(&entrada.path());
+                if es_del_tipo && palabras.iter().all(|p| nombre.contains(p.as_str())) {
+                    r.encontrados += 1;
+                    hallazgo(&entrada.path());
+                }
+                if clase.is_dir() && !ya_vista && !SALTEAR.contains(&nombre.as_str()) {
+                    pendientes.push_back(entrada.path());
+                }
             }
         }
     }
-    Resultado {
-        rutas,
-        incompleto: false,
-    }
+    r
 }
 
 #[cfg(test)]
@@ -72,14 +88,22 @@ mod pruebas {
         fs::write(raiz.join("Juegos/Mods 1.12.2.zip"), b"").unwrap();
         fs::write(raiz.join("Juegos/mods.txt"), b"").unwrap();
 
-        let zip = buscar(
-            &raiz,
-            &Tipo::Extension("zip"),
-            &["mods".into(), "1.12.2".into()],
-        );
-        assert_eq!(zip.rutas, [raiz.join("Juegos").join("Mods 1.12.2.zip")]);
-        let carpeta = buscar(&raiz, &Tipo::Carpeta, &["velin".into()]);
-        assert_eq!(carpeta.rutas, [raiz.join("Juegos").join("Velin")]);
+        let hallar = |tipo: Tipo, palabras: &[&str]| {
+            let palabras: Vec<String> = palabras.iter().map(|p| p.to_string()).collect();
+            let mut rutas = Vec::new();
+            // «Juegos» como preferida no debe aparecer dos veces.
+            let primero = [raiz.join("Juegos")];
+            buscar(&primero, &raiz, &tipo, &palabras, |r| {
+                rutas.push(r.to_path_buf())
+            });
+            rutas
+        };
+
+        let zip = hallar(Tipo::Extension("zip"), &["mods", "1.12.2"]);
+        assert_eq!(zip, [raiz.join("Juegos").join("Mods 1.12.2.zip")]);
+        let carpeta = hallar(Tipo::Carpeta, &["velin"]);
+        assert_eq!(carpeta, [raiz.join("Juegos").join("Velin")]);
+        assert_eq!(hallar(Tipo::Carpeta, &["juegos"]), [raiz.join("Juegos")]);
         fs::remove_dir_all(raiz).unwrap();
     }
 }
