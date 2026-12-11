@@ -32,3 +32,10 @@ Cosas para probar:
     pensa tengo el escritorio hecho un lio
     quiero dibujar algo en el paint
     abrime el navegador
+
+## Novedades v0.5.0
+
+- **Ordenar con vista previa y deshacer**: agrupa los archivos sueltos de una carpeta en `Ordenado/<categoría>`, muestra qué haría, pide confirmación, nunca pisa ni borra, registra cada movimiento antes de hacerlo y `deshacer` lo revierte.
+- **Búsqueda más rápida**: comando `indexar` arma un índice de texto; las búsquedas lo usan.
+- **Abrir lo encontrado**: «abrí el primero», «abrilo». No ejecuta programas ni scripts desde resultados.
+- **Charla**: saludos, hora, fecha, chistes, calculadora, recuerda tu nombre. Red de 32 neuronas con 16 intenciones, y comandos `aprendido`, `olvidar`, `corregir`.

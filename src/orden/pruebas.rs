@@ -59,6 +59,49 @@ fn frases_reales() {
 }
 
 #[test]
+fn reglas_nuevas() {
+    use Carpeta::*;
+    let casos = [
+        ("lanza el paint", app("paint")),
+        ("entra a descargas", Orden::AbrirCarpeta(Descargas)),
+        ("mostrame el escritorio", Orden::AbrirCarpeta(Escritorio)),
+        ("abrilo", Orden::AbrirResultado(1)),
+        ("abri el segundo", Orden::AbrirResultado(2)),
+        ("abrí el 3", Orden::AbrirResultado(3)),
+        ("abri el ultimo", Orden::AbrirResultado(0)),
+        ("abri 7zip", app("7zip")),
+        (
+            "no encuentro el zip de mods",
+            busqueda(Tipo::Extension("zip"), &["mods"]),
+        ),
+        (
+            "se me perdio el pdf de historia",
+            busqueda(Tipo::Extension("pdf"), &["historia"]),
+        ),
+        (
+            "donde quedo la carpeta de velin",
+            busqueda(Tipo::Carpeta, &["velin"]),
+        ),
+        (
+            "ubicame el txt de notas",
+            busqueda(Tipo::Extension("txt"), &["notas"]),
+        ),
+        ("limpia el escritorio", Orden::Ordenar(Escritorio)),
+        ("acomodame las descargas", Orden::Ordenar(Descargas)),
+        ("restaura el escritorio", Orden::Deshacer(Some(Escritorio))),
+        ("volve atras", Orden::Deshacer(None)),
+        ("volve a como estaba", Orden::Deshacer(None)),
+    ];
+    for (frase, esperada) in casos {
+        assert_eq!(interpretar(frase), esperada, "frase: {frase}");
+    }
+    // Lo ambiguo sigue sin interpretarse.
+    for frase in ["mostrame algo", "volve mañana", "no encuentro", "limpia"] {
+        assert_eq!(interpretar(frase), Orden::Desconocida, "frase: {frase}");
+    }
+}
+
+#[test]
 fn variantes() {
     assert_eq!(
         interpretar("  Abrí Descargas, por favor\r\n"),

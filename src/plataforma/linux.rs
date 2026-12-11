@@ -1,6 +1,8 @@
 use std::env;
+use std::ffi::CString;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -8,6 +10,8 @@ use std::time::Duration;
 
 use crate::apps::App;
 use crate::orden::Carpeta;
+
+use super::Fecha;
 
 /// Máximo de memoria residente que llegó a usar el proceso.
 pub fn ram_pico_kib() -> Option<u64> {
@@ -179,6 +183,91 @@ pub fn abrir_aplicacion(app: &App) -> io::Result<()> {
     lanzar(programa, &resto)
 }
 
-pub fn abrir_carpeta(ruta: &Path) -> io::Result<()> {
+pub fn abrir_ruta(ruta: &Path) -> io::Result<()> {
     lanzar("xdg-open", &[ruta.as_os_str()])
+}
+
+#[repr(C)]
+struct Tm {
+    segundo: i32,
+    minuto: i32,
+    hora: i32,
+    dia: i32,
+    mes: i32,
+    anio: i32,
+    dia_semana: i32,
+    dia_anio: i32,
+    verano: i32,
+    desfase: i64,
+    zona: *const std::os::raw::c_char,
+}
+
+extern "C" {
+    fn time(t: *mut i64) -> i64;
+    fn localtime_r(t: *const i64, resultado: *mut Tm) -> *mut Tm;
+    fn syscall(numero: i64, ...) -> i64;
+}
+
+/// Hora local según la configuración del sistema.
+#[cfg(target_pointer_width = "64")]
+pub fn ahora() -> Option<Fecha> {
+    // SAFETY: `tm` es una estructura de C que `localtime_r` completa; si falla
+    // devuelve null y no se lee.
+    unsafe {
+        let t = time(std::ptr::null_mut());
+        let mut tm: Tm = std::mem::zeroed();
+        if localtime_r(&t, &mut tm).is_null() {
+            return None;
+        }
+        Some(Fecha {
+            anio: tm.anio + 1900,
+            mes: (tm.mes + 1) as u32,
+            dia: tm.dia as u32,
+            dia_semana: tm.dia_semana as u32,
+            hora: tm.hora as u32,
+            minuto: tm.minuto as u32,
+        })
+    }
+}
+
+#[cfg(not(target_pointer_width = "64"))]
+pub fn ahora() -> Option<Fecha> {
+    None
+}
+
+/// Mueve sin reemplazar nunca un archivo que ya exista en el destino.
+pub fn mover_sin_pisar(desde: &Path, hacia: &Path) -> io::Result<()> {
+    let a = CString::new(desde.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    let b = CString::new(hacia.as_os_str().as_bytes()).map_err(io::Error::other)?;
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    {
+        #[cfg(target_arch = "x86_64")]
+        const RENAMEAT2: i64 = 316;
+        #[cfg(target_arch = "aarch64")]
+        const RENAMEAT2: i64 = 276;
+        const AT_FDCWD: i64 = -100;
+        const RENAME_NOREPLACE: i64 = 1;
+        // SAFETY: los dos punteros son cadenas C válidas que viven durante la llamada.
+        let r = unsafe {
+            syscall(
+                RENAMEAT2,
+                AT_FDCWD,
+                a.as_ptr(),
+                AT_FDCWD,
+                b.as_ptr(),
+                RENAME_NOREPLACE,
+            )
+        };
+        if r == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // 38: el núcleo no lo conoce. 22: el sistema de archivos no lo soporta.
+        if !matches!(error.raw_os_error(), Some(38 | 22)) {
+            return Err(error);
+        }
+    }
+    // Respaldo: crear un enlace duro falla si el destino existe.
+    fs::hard_link(desde, hacia)?;
+    fs::remove_file(desde)
 }

@@ -1,9 +1,9 @@
 //! Red neuronal propia: una capa oculta, entrada de trozos de palabras.
 //!
-//! texto → trigramas/palabras → 1024 casilleros → 24 neuronas → intención
+//! texto → trozos de palabras → 1024 casilleros → 32 neuronas → intención
 
 pub const ENTRADAS: usize = 1024;
-const OCULTAS: usize = 24;
+const OCULTAS: usize = 32;
 
 /// Vector disperso: (casillero, valor).
 pub type Rasgos = Vec<(usize, f32)>;
@@ -143,6 +143,54 @@ impl Red {
         for (s, e) in self.sesgo_a.iter_mut().zip(&error_h) {
             *s -= paso * e;
         }
+    }
+
+    /// Para guardar lo entrenado y no repetir el entrenamiento en cada uso.
+    pub fn a_bytes(&self) -> Vec<u8> {
+        let mut v = Vec::with_capacity(4 + 4 * self.a.len());
+        v.extend((self.salidas as u32).to_le_bytes());
+        for f in self
+            .a
+            .iter()
+            .chain(&self.sesgo_a)
+            .chain(&self.b)
+            .chain(&self.sesgo_b)
+        {
+            v.extend(f.to_le_bytes());
+        }
+        v
+    }
+
+    pub fn de_bytes(bytes: &[u8], salidas: usize) -> Option<Red> {
+        let esperado = 4 + 4 * (ENTRADAS * OCULTAS + OCULTAS + OCULTAS * salidas + salidas);
+        if bytes.len() != esperado
+            || u32::from_le_bytes(bytes[..4].try_into().ok()?) as usize != salidas
+        {
+            return None;
+        }
+        let mut f = bytes[4..]
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+        let a: Vec<f32> = f.by_ref().take(ENTRADAS * OCULTAS).collect();
+        let mut sesgo_a = [0.0; OCULTAS];
+        for s in &mut sesgo_a {
+            *s = f.next()?;
+        }
+        let b: Vec<f32> = f.by_ref().take(OCULTAS * salidas).collect();
+        let sesgo_b: Vec<f32> = f.collect();
+        let sanos = a
+            .iter()
+            .chain(&sesgo_a)
+            .chain(&b)
+            .chain(&sesgo_b)
+            .all(|v| v.is_finite());
+        sanos.then_some(Red {
+            salidas,
+            a,
+            sesgo_a,
+            b,
+            sesgo_b,
+        })
     }
 
     /// Probabilidad de cada clase.

@@ -13,6 +13,8 @@ use std::time::Duration;
 use crate::apps::App;
 use crate::orden::Carpeta;
 
+use super::Fecha;
+
 #[repr(C)]
 #[derive(Default)]
 struct ContadoresMemoria {
@@ -263,6 +265,53 @@ pub fn abrir_aplicacion(app: &App) -> io::Result<()> {
     doble_clic(&app.ruta)
 }
 
-pub fn abrir_carpeta(ruta: &Path) -> io::Result<()> {
+pub fn abrir_ruta(ruta: &Path) -> io::Result<()> {
     doble_clic(ruta)
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct HoraLocal {
+    anio: u16,
+    mes: u16,
+    dia_semana: u16,
+    dia: u16,
+    hora: u16,
+    minuto: u16,
+    segundo: u16,
+    milisegundos: u16,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetLocalTime(hora: *mut HoraLocal);
+    fn MoveFileExW(desde: *const u16, hacia: *const u16, opciones: u32) -> i32;
+}
+
+pub fn ahora() -> Option<Fecha> {
+    let mut t = HoraLocal::default();
+    // SAFETY: `t` es una estructura válida que Windows completa.
+    unsafe { GetLocalTime(&mut t) };
+    Some(Fecha {
+        anio: i32::from(t.anio),
+        mes: u32::from(t.mes),
+        dia: u32::from(t.dia),
+        dia_semana: u32::from(t.dia_semana),
+        hora: u32::from(t.hora),
+        minuto: u32::from(t.minuto),
+    })
+}
+
+/// Mueve sin reemplazar nunca un archivo que ya exista en el destino.
+pub fn mover_sin_pisar(desde: &Path, hacia: &Path) -> io::Result<()> {
+    let a: Vec<u16> = desde.as_os_str().encode_wide().chain([0]).collect();
+    let b: Vec<u16> = hacia.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: las dos cadenas terminan en cero y viven durante la llamada. Con
+    // opciones en 0, Windows falla si el destino existe (no reemplaza).
+    let bien = unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), 0) };
+    if bien != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }

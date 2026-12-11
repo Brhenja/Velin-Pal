@@ -1,6 +1,12 @@
 use super::*;
 use Intencion::*;
 
+fn memoria_temp(nombre: &str) -> PathBuf {
+    let carpeta = std::env::temp_dir().join(format!("velin-{nombre}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&carpeta);
+    carpeta.join("aprendido.txt")
+}
+
 #[test]
 fn aprende_los_ejemplos_base() {
     let mut c = Cerebro::nuevo(None);
@@ -27,11 +33,16 @@ fn frases_nuevas() {
         ("volve todo como antes", Deshacer),
         ("me arrepenti de ordenar", Deshacer),
         ("holis", Saludo),
-        ("buenas como va", Saludo),
+        ("como te va la vida", Estado),
         ("mil gracias genio", Gracias),
+        ("hasta mañana", Despedida),
         ("vos quien sos", Identidad),
-        ("que cosas podes hacer", Identidad),
-        ("va a llover mañana", Nada),
+        ("que cosas podes hacer", Capacidades),
+        ("decime algo gracioso", Chiste),
+        ("sos malisimo", Queja),
+        ("va a llover mañana", Internet),
+        ("que hora tenes", Hora),
+        ("que fecha es hoy", Fecha),
         ("cantame una cancion", Nada),
     ];
     let mut c = Cerebro::nuevo(None);
@@ -50,19 +61,30 @@ fn frases_nuevas() {
 
 #[test]
 fn la_ultima_correccion_gana() {
-    let ruta = std::env::temp_dir().join(format!("velin-corr-{}.txt", std::process::id()));
+    let ruta = memoria_temp("corr");
     let mut c = Cerebro::nuevo(Some(ruta.clone()));
     c.aprender("mandale mecha", Nada).unwrap();
     c.aprender("mandale mecha", Abrir).unwrap();
     assert_eq!(c.pensar("mandale mecha")[0].0, Abrir);
-    let _ = fs::remove_file(ruta);
+    assert_eq!(c.aprendidas(), [("mandale mecha".to_string(), "abrir")]);
 }
 
 #[test]
-fn recuerda_una_correccion() {
-    let ruta = std::env::temp_dir().join(format!("velin-pal-{}.txt", std::process::id()));
+fn recuerda_olvida_y_reutiliza_lo_entrenado() {
+    let ruta = memoria_temp("olvida");
     let mut c = Cerebro::nuevo(Some(ruta.clone()));
     c.aprender("mandale mecha al minecraft", Abrir).unwrap();
     assert_eq!(c.pensar("mandale mecha al minecraft")[0].0, Abrir);
-    let _ = fs::remove_file(ruta);
+
+    // Un cerebro nuevo carga la red guardada y responde igual.
+    assert!(ruta.with_file_name("red.bin").is_file());
+    let mut otro = Cerebro::nuevo(Some(ruta.clone()));
+    assert_eq!(otro.pensar("mandale mecha al minecraft")[0].0, Abrir);
+
+    assert_eq!(
+        otro.olvidar_ultima().unwrap().as_deref(),
+        Some("mandale mecha al minecraft")
+    );
+    assert!(otro.aprendidas().is_empty());
+    assert_ne!(otro.pensar("mandale mecha al minecraft")[0].0, Abrir);
 }

@@ -49,6 +49,8 @@ pub enum Orden {
     AbrirCarpeta(Carpeta),
     /// El nombre todavía no está verificado contra las aplicaciones instaladas.
     AbrirAplicacion(String),
+    /// Un resultado de la última búsqueda (1 es el primero; 0 es el último).
+    AbrirResultado(usize),
     Buscar {
         tipo: Tipo,
         palabras: Vec<String>,
@@ -76,10 +78,59 @@ const BORRAR: &[&str] = &[
     "vaciar",
     "vaciame",
 ];
-const ABRIR: &[&str] = &["abri", "abrir", "abrime", "abre", "abrirme"];
-const BUSCAR: &[&str] = &["busca", "buscar", "buscame", "encontra", "encontrame"];
-const ORDENAR: &[&str] = &["ordena", "ordenar", "ordename", "organiza", "organizame"];
-const DESHACER: &[&str] = &["deshace", "deshacer", "deshaceme", "deshaz"];
+const ABRIR: &[&str] = &[
+    "abri",
+    "abrir",
+    "abrime",
+    "abre",
+    "abrirme",
+    "lanza",
+    "lanzame",
+    "ejecuta",
+    "ejecutame",
+    "inicia",
+    "arranca",
+    "arrancame",
+    "prende",
+    "prendeme",
+    "entra",
+    "metete",
+];
+const BUSCAR: &[&str] = &[
+    "busca",
+    "buscar",
+    "buscame",
+    "encontra",
+    "encontrame",
+    "ubica",
+    "ubicame",
+    "localiza",
+    "localizame",
+    "rastrea",
+];
+const ORDENAR: &[&str] = &[
+    "ordena",
+    "ordenar",
+    "ordename",
+    "organiza",
+    "organizame",
+    "acomoda",
+    "acomodame",
+    "clasifica",
+    "clasificame",
+    "limpia",
+    "limpiame",
+];
+const DESHACER: &[&str] = &[
+    "deshace",
+    "deshacer",
+    "deshaceme",
+    "deshaz",
+    "reverti",
+    "revertir",
+    "restaura",
+    "restaurar",
+];
 const ARTICULOS: &[&str] = &["el", "la", "los", "las", "un", "una", "mi", "mis"];
 
 pub fn interpretar(texto: &str) -> Orden {
@@ -118,9 +169,24 @@ pub fn interpretar(texto: &str) -> Orden {
         "medir" if resto.is_empty() => Orden::Medir,
         "salir" | "chau" if resto.is_empty() => Orden::Salir,
         "donde" => match resto.split_first() {
-            Some((&("esta" | "estan" | "deje" | "guarde"), r)) => buscar(r),
+            Some((&("esta" | "estan" | "deje" | "guarde" | "quedo" | "puse" | "tengo"), r)) => {
+                buscar(r)
+            }
             _ => Orden::Desconocida,
         },
+        "abrilo" | "abrila" | "abrelo" if resto.is_empty() => Orden::AbrirResultado(1),
+        "mostrame" | "mostra" | "mostrar" | "llevame" | "anda" => {
+            match carpeta(sin_preposicion(resto)) {
+                Some((c, [])) => Orden::AbrirCarpeta(c),
+                _ => Orden::Desconocida,
+            }
+        }
+        "no" if resto.first() == Some(&"encuentro") => buscar(&resto[1..]),
+        "perdi" => buscar(resto),
+        "se" if matches!(resto, ["me", "perdio", ..]) => buscar(&resto[2..]),
+        "volve" | "volver" if matches!(resto, ["atras"] | ["a", "como", ..]) => {
+            Orden::Deshacer(None)
+        }
         v if es_verbo(v, ABRIR) => abrir(resto),
         v if es_verbo(v, BUSCAR) => buscar(resto),
         v if es_verbo(v, ORDENAR) => ordenar(resto),
@@ -204,11 +270,37 @@ fn carpeta<'a>(palabras: &'a [&'a str]) -> Option<(Carpeta, &'a [&'a str])> {
     Some((carpeta, resto))
 }
 
+fn sin_preposicion<'a>(palabras: &'a [&'a str]) -> &'a [&'a str] {
+    match palabras {
+        ["a" | "al" | "en", resto @ ..] => resto,
+        _ => palabras,
+    }
+}
+
+/// «el primero», «el 2», «el último».
+fn ordinal(palabra: &str) -> Option<usize> {
+    Some(match palabra {
+        "primero" | "primera" => 1,
+        "segundo" | "segunda" => 2,
+        "tercero" | "tercera" => 3,
+        "cuarto" | "cuarta" => 4,
+        "quinto" | "quinta" => 5,
+        "ultimo" | "ultima" => 0,
+        n => n.parse().ok().filter(|n| (1..=20).contains(n))?,
+    })
+}
+
 fn abrir(resto: &[&str]) -> Orden {
+    let resto = sin_preposicion(resto);
     if let Some((c, [])) = carpeta(resto) {
         return Orden::AbrirCarpeta(c);
     }
     let nombre = sin_articulos(resto);
+    if let [solo] = nombre {
+        if let Some(n) = ordinal(solo) {
+            return Orden::AbrirResultado(n);
+        }
+    }
     // «abrí paint y …» son dos pedidos: todavía no se encadenan.
     if nombre.is_empty() || nombre.iter().any(|p| matches!(*p, "y" | "pero" | "no")) {
         return Orden::Desconocida;

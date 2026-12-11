@@ -69,10 +69,6 @@ saludo|buen dia
 saludo|buenas tardes
 saludo|buenas noches
 saludo|que onda
-saludo|como andas
-saludo|como estas
-saludo|que haces
-saludo|todo bien
 gracias|gracias
 gracias|muchas gracias
 gracias|genial gracias
@@ -85,19 +81,11 @@ gracias|bien hecho
 identidad|quien sos
 identidad|que sos
 identidad|como te llamas
-identidad|que podes hacer
-identidad|para que servis
 identidad|sos una ia
 identidad|contame de vos
-identidad|que sabes hacer
-nada|que hora es
-nada|como esta el clima
-nada|contame un chiste
 nada|cuanto es dos mas dos
-nada|quien gano el partido
 nada|apaga la computadora
 nada|mandale un mensaje a mi mama
-nada|que dia es hoy
 nada|traducime esto al ingles
 nada|haceme la tarea de matematica
 nada|subi el volumen
@@ -106,3 +94,75 @@ nada|jajaja
 nada|no se
 nada|pone una alarma
 nada|comprame una pizza
+estado|como andas
+estado|como estas
+estado|como te va
+estado|que tal
+estado|todo bien
+estado|que haces
+estado|como te sentis
+estado|como va todo
+estado|como andas hoy
+estado|que contas
+estado|todo tranquilo
+despedida|nos vemos
+despedida|hasta luego
+despedida|hasta mañana
+despedida|me voy
+despedida|me voy a dormir
+despedida|chau chau
+despedida|adios
+despedida|nos vemos mañana
+despedida|hasta pronto
+despedida|me tengo que ir
+chiste|contame un chiste
+chiste|decime un chiste
+chiste|otro chiste
+chiste|haceme reir
+chiste|sabes algun chiste
+chiste|algo gracioso
+chiste|tenes un chiste
+chiste|dale otro chiste
+queja|sos un inutil
+queja|que malo sos
+queja|no servis
+queja|no entendes nada
+queja|que bobo
+queja|sos tonto
+queja|no sabes nada
+queja|estas roto
+queja|me tenes harto
+queja|que mal funcionas
+internet|como esta el clima
+internet|va a llover
+internet|quien gano el partido
+internet|noticias de hoy
+internet|buscame en google
+internet|cuanto esta el dolar
+internet|que paso en las noticias
+internet|ponete youtube
+internet|pasame el resultado del partido
+internet|que temperatura hace
+hora|que hora es
+hora|tenes hora
+hora|me decis la hora
+hora|que hora tenes
+hora|hora actual
+hora|decime la hora
+fecha|que dia es hoy
+fecha|a cuanto estamos
+fecha|que fecha es
+fecha|en que dia estamos
+fecha|fecha de hoy
+fecha|que dia es
+capacidades|que podes hacer
+capacidades|que sabes hacer
+capacidades|para que servis
+capacidades|en que me ayudas
+capacidades|que comandos hay
+capacidades|ayudame
+capacidades|que cosas haces
+capacidades|como te uso
+capacidades|como funcionas
+identidad|quien te hizo
+identidad|sos un robot
