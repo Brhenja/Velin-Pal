@@ -2,7 +2,11 @@
 
 use std::path::PathBuf;
 
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+
 use crate::orden::normalizar;
+use crate::plataforma;
 
 #[derive(Debug, Clone)]
 pub struct App {
@@ -13,6 +17,57 @@ pub struct App {
     /// Solo Linux: programa y argumentos ya separados (nunca pasa por un shell).
     #[cfg_attr(windows, allow(dead_code))]
     pub comando: Vec<String>,
+}
+
+/// Los programas que vos confirmaste, primero (ganan ante un empate).
+pub fn conocidas() -> Vec<App> {
+    let mut todas = guardadas();
+    todas.extend(plataforma::aplicaciones());
+    todas
+}
+
+fn archivo_guardadas() -> Option<PathBuf> {
+    plataforma::carpeta_datos().map(|c| c.join("apps.txt"))
+}
+
+fn guardadas() -> Vec<App> {
+    let Some(texto) = archivo_guardadas().and_then(|r| fs::read_to_string(r).ok()) else {
+        return Vec::new();
+    };
+    texto
+        .lines()
+        .rev() // La más reciente primero.
+        .filter_map(|linea| {
+            let (nombre, ruta) = linea.split_once('|')?;
+            let ruta = PathBuf::from(ruta);
+            ruta.is_file().then(|| App {
+                nombre: nombre.to_string(),
+                comando: vec![ruta.to_string_lossy().into_owned()],
+                ruta,
+            })
+        })
+        .collect()
+}
+
+/// Recuerda que `nombre` abre `ruta`. Solo agrega al final del archivo.
+pub fn guardar(nombre: &str, ruta: &std::path::Path) -> io::Result<()> {
+    let ruta_texto = ruta.to_string_lossy();
+    if nombre.contains(['|', '\n']) || ruta_texto.contains(['|', '\n']) {
+        return Err(io::Error::other(
+            "el nombre o la ruta tienen un carácter no permitido",
+        ));
+    }
+    let archivo = archivo_guardadas().ok_or_else(|| io::Error::other("no sé dónde guardar"))?;
+    if let Some(carpeta) = archivo.parent() {
+        fs::create_dir_all(carpeta)?;
+    }
+    let mut f = OpenOptions::new().create(true).append(true).open(archivo)?;
+    writeln!(f, "{}|{ruta_texto}", nombre.trim())
+}
+
+pub fn es_desinstalador(nombre: &str) -> bool {
+    let n = normalizar(nombre);
+    n.contains("uninstall") || n.contains("desinstal")
 }
 
 /// Nombres genéricos y las aplicaciones que pueden cumplirlos, por preferencia.
@@ -71,7 +126,7 @@ fn coincidencias<'a>(apps: &'a [App], pedido: &str) -> Vec<&'a App> {
     for app in apps {
         let nombre = normalizar(&app.nombre);
         // Nunca ofrecer desinstaladores.
-        if nombre.contains("uninstall") || nombre.contains("desinstal") {
+        if es_desinstalador(&app.nombre) {
             continue;
         }
         let nivel = if nombre == pedido {

@@ -20,6 +20,19 @@ pub struct Resultado {
     pub incompleto: bool,
 }
 
+#[cfg(windows)]
+fn es_ejecutable(_entrada: &fs::DirEntry, nombre: &str) -> bool {
+    nombre.ends_with(".exe")
+}
+
+#[cfg(not(windows))]
+fn es_ejecutable(entrada: &fs::DirEntry, _nombre: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    entrada
+        .metadata()
+        .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
 /// Mira primero las carpetas `primero` y después el resto de `raiz`, por
 /// niveles. Avisa cada hallazgo apenas aparece. No sigue enlaces.
 pub fn buscar(
@@ -61,10 +74,17 @@ pub fn buscar(
                     Tipo::Cualquiera => true,
                     Tipo::Carpeta => clase.is_dir(),
                     Tipo::Extension(e) => clase.is_file() && nombre.ends_with(&format!(".{e}")),
+                    Tipo::Ejecutable => clase.is_file() && es_ejecutable(&entrada, &nombre),
                 };
+                // «geometry dash» también encuentra «GeometryDash.exe».
+                let compacto = nombre.replace([' ', '-', '_'], "");
                 // Las preferidas ya se recorrieron: no se repiten.
                 let ya_vista = es_resto && clase.is_dir() && primero.contains(&entrada.path());
-                if es_del_tipo && palabras.iter().all(|p| nombre.contains(p.as_str())) {
+                if es_del_tipo
+                    && palabras
+                        .iter()
+                        .all(|p| nombre.contains(p.as_str()) || compacto.contains(p.as_str()))
+                {
                     r.encontrados += 1;
                     hallazgo(&entrada.path());
                 }

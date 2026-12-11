@@ -59,6 +59,13 @@ pub fn carpeta(cual: Carpeta) -> Option<PathBuf> {
         .find(|r| r.is_dir())
 }
 
+/// Carpetas donde suelen estar los programas.
+pub fn carpetas_programas() -> Vec<PathBuf> {
+    let mut v = vec![PathBuf::from("/opt")];
+    v.extend(personal().map(|c| c.join(".local/bin")));
+    v
+}
+
 /// Dónde se guarda lo aprendido.
 pub fn carpeta_datos() -> Option<PathBuf> {
     env::var_os("XDG_DATA_HOME")

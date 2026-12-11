@@ -122,10 +122,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
     /// Muestra las aplicaciones que encontró, para saber qué nombre pedir.
     fn listar(&mut self, filtro: &str) -> io::Result<()> {
-        let mut nombres: Vec<String> = plataforma::aplicaciones()
+        let mut nombres: Vec<String> = apps::conocidas()
             .into_iter()
             .map(|a| a.nombre)
-            .filter(|n| normalizar(n).contains(filtro))
+            .filter(|n| normalizar(n).contains(filtro) && !apps::es_desinstalador(n))
             .collect();
         nombres.sort_by_key(|n| normalizar(n));
         nombres.dedup();
@@ -165,8 +165,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn abrir(&mut self, nombre: &str) -> io::Result<()> {
-        let apps = plataforma::aplicaciones();
+        let apps = apps::conocidas();
         match apps::elegir(&apps, nombre).as_slice() {
+            [] if self.conversando => self.buscar_programa(nombre),
             [] => self.decir(&format!(
                 "No encontré ninguna aplicación «{nombre}». Con «apps» ves las que conozco."
             )),
@@ -182,6 +183,73 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 Ok(())
             }
         }
+    }
+
+    /// No la conoce: ofrece buscar el programa, confirma cada candidato antes
+    /// de ejecutarlo y, si era el correcto, lo recuerda.
+    fn buscar_programa(&mut self, nombre: &str) -> io::Result<()> {
+        let aviso = format!("No conozco «{nombre}». ¿Busco su programa en la PC? (s/n) ");
+        if !self.si(&aviso)? {
+            return self.decir("Bueno, lo dejo ahí.");
+        }
+        let Some(raiz) = plataforma::carpeta(orden::Carpeta::Personal) else {
+            return self.decir("No encontré tu carpeta personal.");
+        };
+        let palabras: Vec<String> = normalizar(nombre)
+            .split_whitespace()
+            .map(String::from)
+            .collect();
+        let mut primero = plataforma::carpetas_programas();
+        primero.extend(
+            [orden::Carpeta::Escritorio, orden::Carpeta::Descargas]
+                .into_iter()
+                .filter_map(plataforma::carpeta),
+        );
+        self.decir("Buscando programas (hasta 1 minuto)...")?;
+        self.salida.flush()?;
+        let mut candidatos: Vec<std::path::PathBuf> = Vec::new();
+        buscar::buscar(&primero, &raiz, &Tipo::Ejecutable, &palabras, |ruta| {
+            let n = normalizar(&ruta.to_string_lossy());
+            // Desinstaladores y similares no se ofrecen.
+            let molesto = ["unins", "uninstall", "crashpad", "crashhandler", "setup"];
+            if !molesto
+                .iter()
+                .any(|m| n.rsplit(['/', '\\']).next().unwrap_or("").contains(m))
+            {
+                candidatos.push(ruta.to_path_buf());
+            }
+        });
+        // Las rutas más cortas suelen ser el programa principal.
+        candidatos.sort_by_key(|r| r.components().count());
+        if candidatos.is_empty() {
+            return self.decir("No encontré ningún programa con ese nombre.");
+        }
+        for ruta in candidatos.into_iter().take(5) {
+            if !self.si(&format!("¿Es este? {} (s/n) ", ruta.display()))? {
+                continue;
+            }
+            let app = apps::App {
+                nombre: nombre.to_string(),
+                comando: vec![ruta.to_string_lossy().into_owned()],
+                ruta: ruta.clone(),
+            };
+            if let Err(e) = plataforma::abrir_aplicacion(&app) {
+                return self.decir(&format!("No pude abrirlo: {e}"));
+            }
+            return match apps::guardar(nombre, &ruta) {
+                Ok(()) => self.decir(&format!(
+                    "Listo. La próxima vez «abrí {nombre}» lo abre directo."
+                )),
+                Err(e) => self.decir(&format!("Lo abrí, pero no pude recordarlo: {e}")),
+            };
+        }
+        self.decir("No hay más candidatos.")
+    }
+
+    /// Pregunta s/n. Cualquier otra respuesta es «no».
+    fn si(&mut self, aviso: &str) -> io::Result<bool> {
+        let r = self.preguntar(aviso)?.map(|r| normalizar(&r));
+        Ok(matches!(r.as_deref(), Some("s" | "si")))
     }
 
     fn buscar(&mut self, tipo: &Tipo, palabras: &[String]) -> io::Result<()> {
@@ -364,9 +432,9 @@ fn completar(texto: &str, intencion: Intencion) -> Option<Orden> {
             _ => None,
         });
     match intencion {
-        Intencion::Abrir => carpeta.map(Orden::AbrirCarpeta).or_else(|| {
-            apps::mencionada(&plataforma::aplicaciones(), texto).map(Orden::AbrirAplicacion)
-        }),
+        Intencion::Abrir => carpeta
+            .map(Orden::AbrirCarpeta)
+            .or_else(|| apps::mencionada(&apps::conocidas(), texto).map(Orden::AbrirAplicacion)),
         Intencion::Buscar => {
             // Desde el primer tipo o artículo: «no encuentro [el zip de mods]».
             let desde = palabras.iter().position(|p| {

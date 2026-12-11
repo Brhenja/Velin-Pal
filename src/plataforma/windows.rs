@@ -146,6 +146,16 @@ pub fn carpeta(cual: Carpeta) -> Option<PathBuf> {
     }
 }
 
+/// Carpetas donde suelen estar los programas.
+pub fn carpetas_programas() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)"]
+        .iter()
+        .filter_map(|v| env::var_os(v).map(PathBuf::from))
+        .chain(env::var_os("LOCALAPPDATA").map(|r| PathBuf::from(r).join("Programs")))
+        .filter(|r| r.is_dir())
+        .collect()
+}
+
 pub fn carpeta_datos() -> Option<PathBuf> {
     env::var_os("APPDATA").map(|r| PathBuf::from(r).join("velin-pal"))
 }

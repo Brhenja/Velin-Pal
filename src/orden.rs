@@ -36,6 +36,8 @@ pub enum Tipo {
     Cualquiera,
     Carpeta,
     Extension(&'static str),
+    /// Programas: `.exe` en Windows, archivos con permiso de ejecución en Linux.
+    Ejecutable,
 }
 
 #[derive(Debug, PartialEq, Eq)]
