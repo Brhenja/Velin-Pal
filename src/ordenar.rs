@@ -154,6 +154,22 @@ pub fn ejecutar(historial: &Path, carpeta: &Path, plan: &Plan, id: u64) -> io::R
     Ok(informe)
 }
 
+/// Un número de lote que no se repite, aunque se ordene dos veces en el mismo milisegundo.
+pub fn siguiente_id(historial: &Path, ahora_ms: u64) -> u64 {
+    let mayor = fs::read_to_string(historial)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            l.strip_prefix("lote|")?
+                .split('|')
+                .next()?
+                .parse::<u64>()
+                .ok()
+        })
+        .max();
+    mayor.map_or(ahora_ms, |m| ahora_ms.max(m + 1))
+}
+
 /// El último ordenamiento que todavía no se deshizo.
 pub fn ultimo_lote(historial: &Path, carpeta: Option<&Path>) -> Option<Lote> {
     let texto = fs::read_to_string(historial).ok()?;

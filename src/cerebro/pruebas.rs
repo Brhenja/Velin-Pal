@@ -1,5 +1,6 @@
 use super::*;
-use Intencion::*;
+
+const PRUEBA: &str = include_str!("../../tools/prueba.txt");
 
 fn memoria_temp(nombre: &str) -> PathBuf {
     let carpeta = std::env::temp_dir().join(format!("velin-{nombre}-{}", std::process::id()));
@@ -8,83 +9,67 @@ fn memoria_temp(nombre: &str) -> PathBuf {
 }
 
 #[test]
-fn aprende_los_ejemplos_base() {
-    let mut c = Cerebro::nuevo(None);
-    let total = leer(BASE).count();
-    let bien = leer(BASE)
-        .filter(|(clase, f)| c.pensar(f)[0].0 == TODAS[*clase].0)
-        .count();
-    assert!(bien * 100 >= total * 95, "{bien} de {total}");
+fn las_clases_coinciden_con_el_modelo() {
+    for (i, (_, nombre)) in TODAS.iter().enumerate() {
+        assert_eq!(*nombre, CLASES[i]);
+    }
 }
 
-/// Frases que NO están en los ejemplos. Muestra el acierto real
-/// (`cargo test -- --nocapture`); el mínimo exigido es modesto.
+/// Frases escritas a mano, que no vienen del generador. Muestra el acierto
+/// real (`cargo test -- --nocapture`).
 #[test]
-fn frases_nuevas() {
-    let casos = [
-        ("necesito abrir el thorium", Abrir),
-        ("quiero jugar, arranca el launcher", Abrir),
-        ("mostrame las descargas", Abrir),
-        ("donde habre dejado el zip", Buscar),
-        ("no encuentro mi tarea de historia", Buscar),
-        ("fijate donde esta la foto del perro", Buscar),
-        ("mi escritorio es un desastre", Ordenar),
-        ("acomodame un poco las descargas", Ordenar),
-        ("volve todo como antes", Deshacer),
-        ("me arrepenti de ordenar", Deshacer),
-        ("holis", Saludo),
-        ("como te va la vida", Estado),
-        ("mil gracias genio", Gracias),
-        ("hasta mañana", Despedida),
-        ("vos quien sos", Identidad),
-        ("que cosas podes hacer", Capacidades),
-        ("decime algo gracioso", Chiste),
-        ("sos malisimo", Queja),
-        ("va a llover mañana", Internet),
-        ("que hora tenes", Hora),
-        ("que fecha es hoy", Fecha),
-        ("cantame una cancion", Nada),
-    ];
+fn frases_a_mano() {
     let mut c = Cerebro::nuevo(None);
+    let casos: Vec<_> = leer(PRUEBA).collect();
     let mut bien = 0;
-    for (frase, esperada) in casos {
+    for (clase, frase) in &casos {
         let (dio, p) = c.pensar(frase)[0];
-        if dio == esperada {
+        if dio == TODAS[*clase].0 {
             bien += 1;
         } else {
             println!("falló: «{frase}» → {dio:?} ({:.0} %)", p * 100.0);
         }
     }
-    println!("frases nuevas: {bien} de {}", casos.len());
-    assert!(bien * 100 >= casos.len() * 60);
+    println!("frases a mano: {bien} de {}", casos.len());
+    assert!(bien * 100 >= casos.len() * 95, "{bien} de {}", casos.len());
 }
 
 #[test]
-fn la_ultima_correccion_gana() {
-    let ruta = memoria_temp("corr");
+fn lo_que_enseñas_gana_sobre_el_modelo() {
+    let ruta = memoria_temp("memoria");
     let mut c = Cerebro::nuevo(Some(ruta.clone()));
-    c.aprender("mandale mecha", Nada).unwrap();
-    c.aprender("mandale mecha", Abrir).unwrap();
-    assert_eq!(c.pensar("mandale mecha")[0].0, Abrir);
-    assert_eq!(c.aprendidas(), [("mandale mecha".to_string(), "abrir")]);
-}
-
-#[test]
-fn recuerda_olvida_y_reutiliza_lo_entrenado() {
-    let ruta = memoria_temp("olvida");
-    let mut c = Cerebro::nuevo(Some(ruta.clone()));
-    c.aprender("mandale mecha al minecraft", Abrir).unwrap();
-    assert_eq!(c.pensar("mandale mecha al minecraft")[0].0, Abrir);
-
-    // Un cerebro nuevo carga la red guardada y responde igual.
-    assert!(ruta.with_file_name("red.bin").is_file());
-    let mut otro = Cerebro::nuevo(Some(ruta.clone()));
-    assert_eq!(otro.pensar("mandale mecha al minecraft")[0].0, Abrir);
-
+    // El modelo la ve como charla; la corrección manda.
+    let frase = "tirame la bananera espacial";
+    assert_ne!(c.pensar(frase)[0].0, Intencion::Buscar, "ya la sabía");
+    c.aprender(frase, Intencion::Buscar).unwrap();
+    assert_eq!(c.pensar(frase)[0].0, Intencion::Buscar);
+    // Con un error de tipeo, también.
     assert_eq!(
-        otro.olvidar_ultima().unwrap().as_deref(),
-        Some("mandale mecha al minecraft")
+        c.pensar("tirame la bananera espacail")[0].0,
+        Intencion::Buscar
     );
-    assert!(otro.aprendidas().is_empty());
-    assert_ne!(otro.pensar("mandale mecha al minecraft")[0].0, Abrir);
+
+    // Dura entre usos.
+    let mut otro = Cerebro::nuevo(Some(ruta.clone()));
+    assert_eq!(otro.pensar(frase)[0].0, Intencion::Buscar);
+
+    // Lo último que se enseñó de una frase es lo que vale.
+    c.aprender(frase, Intencion::Chiste).unwrap();
+    assert_eq!(c.pensar(frase)[0].0, Intencion::Chiste);
+
+    // Y se puede olvidar.
+    assert_eq!(
+        c.olvidar_ultima().unwrap().as_deref(),
+        Some(limpiar(frase).as_str())
+    );
+    assert_ne!(c.pensar(frase)[0].0, Intencion::Chiste);
+    fs::remove_dir_all(ruta.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn desconfia_de_lo_desconocido() {
+    let mut c = Cerebro::nuevo(None);
+    let p = c.pensar("xkcd qwpz")[0];
+    println!("{p:?}");
+    assert_eq!(p.0, Intencion::Nada);
 }

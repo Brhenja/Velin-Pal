@@ -2,30 +2,49 @@
 
 const PEDIDOS: &[&str] = &[
     "cuanto es ",
+    "cuanto s ",
     "cuanto da ",
     "cuanto son ",
     "cuanto sale ",
+    "cuanto vale ",
+    "cuanto seria ",
     "calcula ",
     "calcular ",
     "calculame ",
+    "resolve ",
+    "decime ",
+    "cual es ",
 ];
 
 /// `None` si no parece una cuenta.
 pub fn responder(normal: &str) -> Option<String> {
+    let normal = normal.trim().trim_end_matches('?').trim();
     let cuenta = match PEDIDOS.iter().find_map(|p| normal.strip_prefix(p)) {
-        Some(resto) => resto,
-        None if normal.starts_with(|c: char| c.is_ascii_digit() || c == '(')
-            && normal.contains(['+', '*', '/', '-']) =>
-        {
-            normal
-        }
+        Some(resto) => resto.to_string(),
+        None if normal.starts_with("suma ") => normal[5..].replace(" y ", " mas "),
+        None if normal.starts_with("multiplica ") => normal[11..].replace(" y ", " por "),
+        None if empieza_como_cuenta(normal) => normal.to_string(),
         None => return None,
     };
-    let expresion = traducir(cuenta.trim_end_matches('?'))?;
+    let expresion = traducir(&cuenta)?;
+    // Un número solo no es una cuenta.
+    if !expresion.contains(['+', '-', '*', '/', '^', '%', '√']) {
+        return None;
+    }
     match evaluar(&expresion)? {
         Some(v) if v.is_finite() => Some(format!("Da {}.", formato(v))),
-        _ => Some("Eso no se puede calcular (¿dividís por cero?).".to_string()),
+        _ => Some(
+            "Eso no se puede calcular (¿dividís por cero, o raíz de un negativo?).".to_string(),
+        ),
     }
+}
+
+fn empieza_como_cuenta(normal: &str) -> bool {
+    normal.starts_with(|c: char| c.is_ascii_digit() || c == '(')
+        || normal.starts_with("raiz ")
+        || normal
+            .strip_prefix("el ")
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 fn numero(palabra: &str) -> Option<&'static str> {
@@ -58,27 +77,46 @@ fn numero(palabra: &str) -> Option<&'static str> {
 
 /// Palabras a símbolos. `None` si hay algo que no es parte de una cuenta.
 fn traducir(texto: &str) -> Option<String> {
+    let texto = texto.replace(',', ".").replace('%', " % ");
+    let palabras: Vec<&str> = texto.split_whitespace().collect();
     let mut salida = String::new();
-    let mut anterior_division = false;
-    for palabra in texto.replace(',', ".").split_whitespace() {
-        let simbolo = match palabra {
-            "mas" => "+",
-            "menos" => "-",
-            "por" if anterior_division => {
-                anterior_division = false;
-                continue;
-            }
-            "por" | "x" => "*",
-            "dividido" | "sobre" | "entre" => "/",
-            otra => numero(otra).unwrap_or(otra),
+    let mut i = 0;
+    while i < palabras.len() {
+        let p = palabras[i];
+        let sig = palabras.get(i + 1).copied().unwrap_or("");
+        let (simbolo, salto): (&str, usize) = match p {
+            "mas" => ("+", 1),
+            "menos" => ("-", 1),
+            // «dividido por»: el «por» sobra.
+            "dividido" | "sobre" | "entre" => ("/", if sig == "por" { 2 } else { 1 }),
+            "por" if sig == "ciento" => ("%", 2),
+            "por" | "x" => ("*", 1),
+            "raiz" => ("√", if sig == "cuadrada" { 3 } else { 2 }),
+            "al" if sig == "cuadrado" => ("^2", 2),
+            "al" if sig == "cubo" => ("^3", 2),
+            "elevado" => ("^", if sig == "a" { 2 } else { 1 }),
+            "a" if sig == "la" => ("^", 2),
+            "de" if salida.trim_end().ends_with('%') => ("*", 1),
+            // «el 20 % de 300», «la raíz de 9»
+            "el" | "la" if i == 0 => ("", 1),
+            otra => (numero(otra).unwrap_or(otra), 1),
         };
-        anterior_division = simbolo == "/";
+        // «raíz cuadrada de»: el «de» se salta con el salto de arriba;
+        // si faltaba, no pasa nada.
+        let salto = if p == "raiz" && sig == "cuadrada" && palabras.get(i + 2) != Some(&"de") {
+            2
+        } else if p == "raiz" && sig != "cuadrada" && sig != "de" {
+            1
+        } else {
+            salto
+        };
         salida.push_str(simbolo);
         salida.push(' ');
+        i += salto;
     }
     salida
         .chars()
-        .all(|c| c.is_ascii_digit() || " .+-*/()".contains(c))
+        .all(|c| c.is_ascii_digit() || " .+-*/()^%√".contains(c))
         .then_some(salida)
 }
 
@@ -114,10 +152,10 @@ impl Parser {
     }
 
     fn producto(&mut self) -> Option<Option<f64>> {
-        let mut total = self.factor()?;
+        let mut total = self.potencia()?;
         while let Some(op @ ('*' | '/')) = self.mirar() {
             self.i += 1;
-            let otro = self.factor()?;
+            let otro = self.potencia()?;
             total = match (total, otro) {
                 (Some(a), Some(b)) if op == '*' => Some(a * b),
                 (Some(a), Some(b)) if b != 0.0 => Some(a / b),
@@ -127,8 +165,25 @@ impl Parser {
         Some(total)
     }
 
+    fn potencia(&mut self) -> Option<Option<f64>> {
+        let base = self.factor()?;
+        if self.mirar() != Some('^') {
+            return Some(base);
+        }
+        self.i += 1;
+        let exponente = self.potencia()?;
+        Some(match (base, exponente) {
+            (Some(a), Some(b)) => Some(a.powf(b)),
+            _ => None,
+        })
+    }
+
     fn factor(&mut self) -> Option<Option<f64>> {
         match self.mirar()? {
+            '√' => {
+                self.i += 1;
+                Some(self.factor()?.filter(|v| *v >= 0.0).map(f64::sqrt))
+            }
             '-' => {
                 self.i += 1;
                 Some(self.factor()?.map(|v| -v))
@@ -145,7 +200,12 @@ impl Parser {
                     self.i += 1;
                 }
                 let texto: String = self.letras[inicio..self.i].iter().collect();
-                texto.parse().ok().map(Some)
+                let mut v: f64 = texto.parse().ok()?;
+                while self.mirar() == Some('%') {
+                    self.i += 1;
+                    v /= 100.0;
+                }
+                Some(Some(v))
             }
         }
     }
@@ -181,6 +241,30 @@ mod pruebas {
             Some("Da 3.5.")
         );
         assert_eq!(responder("2+2*3").as_deref(), Some("Da 8."));
+        assert_eq!(responder("7 mas 7").as_deref(), Some("Da 14."));
+        assert_eq!(responder("cuanto s 7 mas 7").as_deref(), Some("Da 14."));
+        assert_eq!(
+            responder("cual es la raiz cuadrada de 144").as_deref(),
+            Some("Da 12.")
+        );
+        assert_eq!(responder("raiz de 81").as_deref(), Some("Da 9."));
+        assert_eq!(
+            responder("cuanto es 5 al cuadrado").as_deref(),
+            Some("Da 25.")
+        );
+        assert_eq!(responder("2 elevado a 10").as_deref(), Some("Da 1024."));
+        assert_eq!(
+            responder("cuanto es el 20% de 300").as_deref(),
+            Some("Da 60.")
+        );
+        assert_eq!(
+            responder("el 15 por ciento de 200").as_deref(),
+            Some("Da 30.")
+        );
+        assert_eq!(responder("suma 3 y 4").as_deref(), Some("Da 7."));
+        assert!(responder("raiz cuadrada de -4")
+            .unwrap()
+            .contains("negativo"));
         assert!(responder("cuanto es 1 sobre 0").unwrap().contains("cero"));
     }
 

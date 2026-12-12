@@ -83,7 +83,7 @@ pub fn respuesta(intencion: Intencion) -> Option<String> {
         Intencion::Gracias => elegir(&["¡De nada!", "Para eso estoy.", "¡Un placer!"]).to_string(),
         Intencion::Despedida => format!("¡Nos vemos{n}! Cuando quieras cerrarme, escribí «salir»."),
         Intencion::Identidad => "Soy Velin Pal: un programa escrito en Rust que corre en tu PC, \
-            sin internet. Tengo una red neuronal chiquita que aprende cómo hablás."
+            sin internet. Tengo un modelo propio chiquito que aprende cómo hablás."
             .to_string(),
         Intencion::Chiste => elegir(CHISTES).to_string(),
         Intencion::Queja => elegir(&[
@@ -92,8 +92,17 @@ pub fn respuesta(intencion: Intencion) -> Option<String> {
         ])
         .to_string(),
         Intencion::Internet => elegir(&[
-            "Funciono sin conexión, así que de eso no me entero.",
-            "No tengo internet (a propósito), no te lo puedo decir.",
+            "Eso necesita internet (clima, noticias, precios) o apps que no manejo: \
+             yo trabajo sin conexión con los archivos y programas de tu PC.",
+            "No tengo internet a propósito, y tampoco sé mandar mensajes ni poner música. \
+             Con tu PC sí: abrir programas, buscar y ordenar archivos.",
+        ])
+        .to_string(),
+        Intencion::Animo => elegir(&[
+            "Te leo. Si querés distraerte, pedime un chiste; y si es algo más pesado, \
+             hablalo con alguien de confianza.",
+            "Ojalá se te pase pronto. Puedo contarte un chiste o ayudarte con la compu.",
+            "Gracias por contármelo. Decime «chiste» si querés despejarte un rato.",
         ])
         .to_string(),
         _ => return None,

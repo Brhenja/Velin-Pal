@@ -39,3 +39,10 @@ Cosas para probar:
 - **Búsqueda más rápida**: comando `indexar` arma un índice de texto; las búsquedas lo usan.
 - **Abrir lo encontrado**: «abrí el primero», «abrilo». No ejecuta programas ni scripts desde resultados.
 - **Charla**: saludos, hora, fecha, chistes, calculadora, recuerda tu nombre. Red de 32 neuronas con 16 intenciones, y comandos `aprendido`, `olvidar`, `corregir`.
+
+## Novedades v0.6.0: modelo propio
+
+- **Modelo entrenado afuera**: vectores de palabras y de pedacitos de palabras (estilo fastText) + capa oculta de 64 neuronas, 18 intenciones. Pesos en `src/modelo.bin` (1,4 MB, enteros de 8 bits). Sin AVX ni dependencias. Se reentrena con `tools/corpus.py` + `cargo run --release --bin entrenar -- corpus.txt src/ejemplos.txt tools/prueba.txt src/modelo.bin`.
+- **Tus correcciones mandan**: lo que enseñás con `corregir` se compara por parecido y gana sobre el modelo, sin reentrenar.
+- **Corrector de tipeo** para palabras conocidas, **contexto** («y el escritorio?», «de nuevo»), calculadora con raíz, potencias y porcentajes, respuestas a lo que no puede hacer (clima, noticias, mensajes).
+- `tools/prueba.txt`: 204 frases escritas a mano para medir el acierto real.

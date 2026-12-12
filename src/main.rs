@@ -6,10 +6,11 @@ mod buscar;
 mod calculo;
 mod cerebro;
 mod charla;
+mod corrector;
+mod modelo;
 mod orden;
 mod ordenar;
 mod plataforma;
-mod red;
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -45,6 +46,7 @@ fn main() -> ExitCode {
         conversando: argumentos.is_empty(),
         ultima: None,
         ultimos: Vec::new(),
+        ultima_orden: None,
     };
 
     let resultado = if pal.conversando {
@@ -79,6 +81,8 @@ struct Pal<E: BufRead, S: Write> {
     ultima: Option<String>,
     /// Resultados de la última búsqueda, para «abrí el segundo».
     ultimos: Vec<PathBuf>,
+    /// Lo último que se hizo, para «de nuevo» y «y el escritorio?».
+    ultima_orden: Option<Orden>,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -150,8 +154,19 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         if self.presentarse(texto, &normal)? {
             return Ok(());
         }
+        if let Some(orden) = self.seguimiento(&normal) {
+            return self.ejecutar(orden);
+        }
         match orden::interpretar(texto) {
             Orden::Desconocida => {
+                // Quizá era un error de tipeo en una palabra conocida.
+                if let Some(corregida) = corrector::corregir(&normal) {
+                    let orden = orden::interpretar(&corregida);
+                    if orden != Orden::Desconocida {
+                        self.decir(&format!("(Entendí «{corregida}».)"))?;
+                        return self.ejecutar(orden);
+                    }
+                }
                 self.ultima = Some(texto.to_string());
                 self.adivinar(texto)
             }
@@ -159,9 +174,46 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
+    /// «de nuevo», «y el escritorio?»: se apoya en lo último que se hizo.
+    fn seguimiento(&self, normal: &str) -> Option<Orden> {
+        let ultima = self.ultima_orden.as_ref()?;
+        let normal = normal.trim().trim_end_matches('?').trim();
+        if matches!(
+            normal,
+            "de nuevo"
+                | "otra vez"
+                | "repetilo"
+                | "repeti"
+                | "lo mismo"
+                | "hacelo de nuevo"
+                | "hacelo otra vez"
+        ) {
+            return Some(ultima.clone());
+        }
+        let resto = [
+            "y ",
+            "ahora ",
+            "tambien ",
+            "lo mismo con ",
+            "hacelo con ",
+            "con ",
+        ]
+        .iter()
+        .find_map(|p| normal.strip_prefix(p))?;
+        let Orden::AbrirCarpeta(c) = orden::interpretar(&format!("abri {resto}")) else {
+            return None;
+        };
+        match ultima {
+            Orden::Ordenar(_) => Some(Orden::Ordenar(c)),
+            Orden::AbrirCarpeta(_) => Some(Orden::AbrirCarpeta(c)),
+            Orden::Deshacer(_) => Some(Orden::Deshacer(Some(c))),
+            _ => None,
+        }
+    }
+
     /// «me llamo ...» y «cómo me llamo».
     fn presentarse(&mut self, texto: &str, normal: &str) -> io::Result<bool> {
-        for prefijo in ["me llamo ", "mi nombre es "] {
+        for prefijo in ["yo me llamo ", "me llamo ", "mi nombre es ", "llamame "] {
             if normal.starts_with(prefijo) {
                 let pedido: String = texto.trim().chars().skip(prefijo.chars().count()).collect();
                 match charla::guardar_nombre(&pedido) {
@@ -204,6 +256,15 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn ejecutar(&mut self, orden: Orden) -> io::Result<()> {
+        if matches!(
+            orden,
+            Orden::Ordenar(_)
+                | Orden::AbrirCarpeta(_)
+                | Orden::Deshacer(_)
+                | Orden::AbrirAplicacion(_)
+        ) {
+            self.ultima_orden = Some(orden.clone());
+        }
         match orden {
             Orden::Ayuda => self.ayuda(),
             Orden::Info => self.info(),
@@ -524,9 +585,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             return self.decir("No toco nada.");
         }
 
-        let id = SystemTime::now()
+        let ahora = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
+        let id = ordenar::siguiente_id(&historial, ahora);
         match ordenar::ejecutar(&historial, &carpeta, &plan, id) {
             Ok(informe) => {
                 self.decir(&format!(
@@ -611,6 +673,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
         match intencion {
             Intencion::Capacidades => self.ayuda(),
+            Intencion::Calculo => self.decir(
+                "Esa cuenta no la pude resolver. Probá así: «cuánto es 12 por 7», \
+                 «raíz cuadrada de 144», «el 20 % de 300», «2 elevado a 10».",
+            ),
             Intencion::Hora => match plataforma::ahora() {
                 Some(f) => self.decir(&charla::hora(&f)),
                 None => self.decir("No pude leer el reloj."),
@@ -663,17 +729,24 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         if !self.conversando {
             return self.decir("No entendí.");
         }
-        self.decir("Enseñame: ¿qué querías? 1) abrir  2) buscar  3) ordenar  4) deshacer")?;
-        let intencion = match self
-            .preguntar("5) charlar o nada  (Enter para saltear) ")?
-            .as_deref()
-        {
-            Some("1") => Intencion::Abrir,
-            Some("2") => Intencion::Buscar,
-            Some("3") => Intencion::Ordenar,
-            Some("4") => Intencion::Deshacer,
-            Some("5") => Intencion::Nada,
-            _ => return self.decir("Lo dejo ahí."),
+        self.decir(
+            "Enseñame: ¿qué querías? 1) abrir  2) buscar  3) ordenar  4) deshacer  5) nada",
+        )?;
+        let respuesta = self
+            .preguntar("O escribí: calculo, hora, fecha, chiste, saludo, animo, internet... (Enter = saltear) ")?
+            .map(|r| normalizar(&r))
+            .unwrap_or_default();
+        let intencion = match respuesta.as_str() {
+            "" => return self.decir("Lo dejo ahí."),
+            "1" => Intencion::Abrir,
+            "2" => Intencion::Buscar,
+            "3" => Intencion::Ordenar,
+            "4" => Intencion::Deshacer,
+            "5" => Intencion::Nada,
+            nombre => match cerebro::TODAS.iter().find(|t| t.1 == nombre) {
+                Some(t) => t.0,
+                None => return self.decir("Esa no la conozco, lo dejo ahí."),
+            },
         };
         self.confirmada(texto, intencion)
     }
@@ -729,7 +802,8 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     fn ayuda(&mut self) -> io::Result<()> {
         self.decir("Abro programas y carpetas, busco archivos, ordeno carpetas y charlo.")?;
         self.decir("Probá: «abrí paint», «buscá el zip de mods», «ordená el escritorio»,")?;
-        self.decir("«deshacé», «cuánto es 12 por 7», «contame un chiste», «me llamo ...».")?;
+        self.decir("«deshacé», «y descargas?», «de nuevo», «cuánto es 12 por 7»,")?;
+        self.decir("«raíz cuadrada de 144», «contame un chiste», «me llamo ...».")?;
         self.decir("Si hablás de otra forma, intento adivinar y aprendo de tu respuesta.")?;
         self.decir("pensa <frase>  muestra qué opina la red neuronal")?;
         self.decir("corregir       enseñarle de nuevo la última frase dudosa")?;
@@ -804,6 +878,7 @@ fn es_programa(ruta: &Path) -> bool {
 /// La red dice *qué* hacer; acá se saca *sobre qué*.
 fn completar(texto: &str, intencion: Intencion) -> Option<Orden> {
     let normal = normalizar(texto);
+    let normal = corrector::corregir(&normal).unwrap_or(normal);
     let palabras: Vec<&str> = normal
         .split(|c: char| !(c.is_alphanumeric() || c == '.'))
         .filter(|p| !p.is_empty())

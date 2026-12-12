@@ -1,11 +1,11 @@
-//! La parte que aprende: intenciones, ejemplos y memoria de correcciones.
+//! La parte que piensa: el modelo entrenado afuera (`modelo.rs`) más una
+//! memoria de correcciones tuyas que pesa más que el modelo.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use crate::orden::normalizar;
-use crate::red::{rasgos, Red, ENTRADAS};
+use crate::modelo::{coseno, limpiar, Modelo, CLASES, DIM};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intencion {
@@ -24,10 +24,13 @@ pub enum Intencion {
     Internet,
     Hora,
     Fecha,
+    Calculo,
+    Animo,
     Nada,
 }
 
-pub const TODAS: [(Intencion, &str); 16] = [
+/// En el mismo orden que `modelo::CLASES`.
+pub const TODAS: [(Intencion, &str); 18] = [
     (Intencion::Abrir, "abrir"),
     (Intencion::Buscar, "buscar"),
     (Intencion::Ordenar, "ordenar"),
@@ -43,35 +46,76 @@ pub const TODAS: [(Intencion, &str); 16] = [
     (Intencion::Internet, "internet"),
     (Intencion::Hora, "hora"),
     (Intencion::Fecha, "fecha"),
+    (Intencion::Calculo, "calculo"),
+    (Intencion::Animo, "animo"),
     (Intencion::Nada, "nada"),
 ];
 
-const BASE: &str = include_str!("ejemplos.txt");
+const MODELO: &[u8] = include_bytes!("modelo.bin");
 /// Marca de una línea «olvidar|frase» en la memoria.
 const OLVIDAR: usize = usize::MAX;
+/// Desde este parecido, una frase se trata como la que enseñaste.
+const PARECIDO: f32 = 0.93;
 
 pub struct Cerebro {
     memoria: Option<PathBuf>,
-    /// Se entrena (o se carga) recién cuando hace falta.
-    red: Option<Red>,
+    /// Se carga recién cuando hace falta.
+    cargado: Option<Cargado>,
+}
+
+struct Cargado {
+    modelo: Modelo,
+    /// Lo que enseñaste: la frase, su resumen y la intención.
+    recuerdos: Vec<(String, [f32; DIM], usize)>,
 }
 
 impl Cerebro {
     pub fn nuevo(memoria: Option<PathBuf>) -> Cerebro {
-        Cerebro { memoria, red: None }
+        Cerebro {
+            memoria,
+            cargado: None,
+        }
+    }
+
+    fn cargar(&mut self) -> &Cargado {
+        let memoria = self.memoria.clone();
+        self.cargado.get_or_insert_with(|| {
+            let modelo = Modelo::de_bytes(MODELO).expect("el modelo incluido está dañado");
+            let texto = memoria
+                .and_then(|r| fs::read_to_string(r).ok())
+                .unwrap_or_default();
+            let recuerdos = vigentes(&texto)
+                .into_iter()
+                .map(|(clase, frase)| {
+                    let v = modelo.resumen(&frase);
+                    (frase, v, clase)
+                })
+                .collect();
+            Cargado { modelo, recuerdos }
+        })
     }
 
     /// Intenciones posibles, de la más a la menos probable.
     pub fn pensar(&mut self, frase: &str) -> Vec<(Intencion, f32)> {
-        let memoria = self.memoria.as_deref();
-        let red = self.red.get_or_insert_with(|| entrenar(memoria));
-        let mut p: Vec<(Intencion, f32)> = TODAS
+        let frase = limpiar(frase);
+        let c = self.cargar();
+        let mut p = c.modelo.predecir(&frase);
+        // Lo que ya me corregiste gana sobre mi opinión.
+        let v = c.modelo.resumen(&frase);
+        let mejor = c
+            .recuerdos
             .iter()
-            .map(|t| t.0)
-            .zip(red.predecir(&rasgos(&limpiar(frase))))
-            .collect();
-        p.sort_by(|a, b| b.1.total_cmp(&a.1));
-        p
+            .map(|(f, r, clase)| (if *f == frase { 1.0 } else { coseno(&v, r) }, *clase))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((parecido, clase)) = mejor.filter(|m| m.0 >= PARECIDO) {
+            let peso = if parecido >= 0.999 { 1.0 } else { 0.9 };
+            for (i, x) in p.iter_mut().enumerate() {
+                *x = *x * (1.0 - peso) + if i == clase { peso } else { 0.0 };
+            }
+        }
+        let mut r: Vec<(Intencion, f32)> = TODAS.iter().map(|t| t.0).zip(p).collect();
+        r.sort_by(|a, b| b.1.total_cmp(&a.1));
+        r
     }
 
     /// Anota una corrección. Solo agrega al final: nunca pisa lo anterior.
@@ -92,7 +136,7 @@ impl Cerebro {
         }
         let mut archivo = OpenOptions::new().create(true).append(true).open(ruta)?;
         writeln!(archivo, "{nombre}|{}", limpiar(frase))?;
-        self.red = None;
+        self.cargado = None;
         Ok(())
     }
 
@@ -119,21 +163,13 @@ impl Cerebro {
     }
 }
 
-fn limpiar(frase: &str) -> String {
-    normalizar(frase)
-        .split(|c: char| c.is_whitespace() || "¿?¡!,;:\"'«»|".contains(c))
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn leer(texto: &str) -> impl Iterator<Item = (usize, String)> + '_ {
     texto.lines().filter_map(|linea| {
         let (nombre, frase) = linea.split_once('|')?;
         let clase = if nombre == "olvidar" {
             OLVIDAR
         } else {
-            TODAS.iter().position(|t| t.1 == nombre)?
+            CLASES.iter().position(|n| *n == nombre)?
         };
         Some((clase, limpiar(frase)))
     })
@@ -149,79 +185,6 @@ fn vigentes(texto: &str) -> Vec<(usize, String)> {
         }
     }
     v
-}
-
-/// Frases sin sentido para que lo desconocido tienda a «nada».
-fn ruido() -> Vec<String> {
-    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut siguiente = move || {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        x
-    };
-    (0..40)
-        .map(|_| {
-            let palabras = 1 + siguiente() % 3;
-            (0..palabras)
-                .map(|_| {
-                    let largo = 3 + siguiente() % 6;
-                    (0..largo)
-                        .map(|_| (b'a' + (siguiente() % 26) as u8) as char)
-                        .collect::<String>()
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect()
-}
-
-/// FNV-1a de todo lo que influye en el entrenamiento.
-fn huella(memoria: &str) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let datos = [
-        b"red-v3".as_slice(),
-        &(ENTRADAS as u32).to_le_bytes(),
-        BASE.as_bytes(),
-        memoria.as_bytes(),
-    ];
-    for byte in datos.iter().flat_map(|d| d.iter()) {
-        h = (h ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
-fn entrenar(memoria: Option<&Path>) -> Red {
-    let texto = memoria
-        .and_then(|r| fs::read_to_string(r).ok())
-        .unwrap_or_default();
-    let huella = huella(&texto);
-    let cache = memoria.and_then(|r| r.parent()).map(|c| c.join("red.bin"));
-
-    if let Some(bytes) = cache.as_deref().and_then(|c| fs::read(c).ok()) {
-        if bytes.len() > 8 && bytes[..8] == huella.to_le_bytes() {
-            if let Some(red) = Red::de_bytes(&bytes[8..], TODAS.len()) {
-                return red;
-            }
-        }
-    }
-
-    let nada = TODAS.len() - 1;
-    let mut ejemplos: Vec<_> = leer(BASE).map(|(c, f)| (rasgos(&f), c)).collect();
-    ejemplos.extend(ruido().iter().map(|f| (rasgos(f), nada)));
-    for (clase, frase) in vigentes(&texto) {
-        // Lo que enseñaste vos pesa triple.
-        let x = rasgos(&frase);
-        ejemplos.extend(std::iter::repeat_n((x, clase), 3));
-    }
-    let red = Red::entrenar(&ejemplos, TODAS.len());
-
-    if let Some(cache) = cache {
-        let mut bytes = huella.to_le_bytes().to_vec();
-        bytes.extend(red.a_bytes());
-        let _ = fs::write(cache, bytes); // Si no se puede, se entrena de nuevo.
-    }
-    red
 }
 
 #[cfg(test)]

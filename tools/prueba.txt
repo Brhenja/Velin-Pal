@@ -1,0 +1,206 @@
+# Frases escritas a mano, aparte del generador, para medir de verdad. intención|frase
+abrir|abrime thorium
+abrir|abri mi carpeta personal
+abrir|abri descargas
+abrir|abri paint
+abrir|abri el panel de control
+abrir|abri administrador de dispositivos
+abrir|abri powershell
+abrir|abri velin launcher
+abrir|necesito la calculadora un segundo
+abrir|prendeme el navegador
+abrir|quiero entrar a mis documentos
+abrir|llevame a la carpeta de musica
+abrir|me abrís el bloc de notas?
+abrir|arrancá el discord
+abrir|mostrame el escritorio
+abrir|che podés abrir el vlc
+abrir|dale lanzá el minecraft
+abrir|quiero ver mis videos
+abrir|ejecuta el administrador de tareas
+abrir|abrí el explorador
+buscar|busca el txt que dice contraseñas
+buscar|busca el zip de mods 1.12.2
+buscar|busca la carpeta de velin
+buscar|donde esta el pdf de la factura
+buscar|no encuentro mi tarea de historia
+buscar|se me perdió la foto del perro
+buscar|fijate dónde dejé el excel del presupuesto
+buscar|ubicame el documento del contrato
+buscar|encontrame los mp3 de la fiesta
+buscar|necesito encontrar el apunte de fisica
+buscar|dónde quedó el video del cumpleaños
+buscar|no veo el archivo del informe
+buscar|buscame el word de lengua
+buscar|tengo que encontrar el curriculum
+buscar|perdí el pdf del manual
+ordenar|ordena el escritorio pero guarda como esta ahora por las dudas
+ordenar|ordena mi carpeta personal
+ordenar|ordena descargas
+ordenar|mi escritorio es un desastre
+ordenar|acomodame un poco las descargas
+ordenar|las descargas están hechas un lío
+ordenar|organizame los documentos
+ordenar|quiero que ordenes el escritorio
+ordenar|hay mucho desorden en mis fotos
+ordenar|poné en orden la carpeta de descargas
+ordenar|podrías acomodarme el escritorio
+ordenar|clasificá mis archivos de descargas
+deshacer|desace la ordenada de escritorio
+deshacer|deshacé lo que hiciste
+deshacer|volvé todo como antes
+deshacer|me arrepentí de ordenar
+deshacer|no me gustó como quedó, volvelo atrás
+deshacer|dejá todo como estaba
+deshacer|revertí el orden de descargas
+deshacer|quiero volver a como estaba
+saludo|hola
+saludo|holis
+saludo|buenas tardes
+saludo|hola erma
+saludo|ey que tal
+saludo|buen día
+saludo|wenas
+saludo|hola velin
+estado|como andas
+estado|que hacés
+estado|todo bien por ahí
+estado|cómo te va la vida
+estado|y vos cómo estás
+gracias|gracias
+gracias|mil gracias genio
+gracias|perfecto, gracias
+gracias|sos un crack
+gracias|joya
+despedida|chau
+despedida|hasta mañana
+despedida|me voy a dormir
+despedida|nos vemos
+despedida|me tengo que ir, chau
+identidad|como te llamas?
+identidad|vos quién sos
+identidad|quién te hizo
+identidad|sos una ia
+identidad|contame de vos
+capacidades|que cosas podes hacer
+capacidades|ayuda
+capacidades|para qué servís
+capacidades|no sé qué pedirte
+capacidades|en qué me podés ayudar
+chiste|contame un chiste
+chiste|decime algo gracioso
+chiste|haceme reír
+chiste|otro chiste
+chiste|tirate un chiste
+queja|sos malisimo
+queja|no entendés nada
+queja|eso estuvo mal
+queja|no servís para nada
+queja|qué inútil que sos
+internet|decime el clima
+internet|llovera mañana?
+internet|va a llover mañana
+internet|a cuánto está el dólar
+internet|cuáles son las noticias
+internet|poneme música
+internet|mandale un whatsapp a mi mamá
+internet|quién ganó el partido
+internet|ponete a buscar en google recetas
+internet|que temperatura hace afuera
+internet|recordame algo a las 5
+hora|que hora es
+hora|me decís la hora
+hora|tenés hora
+hora|qué horas son
+fecha|que dia es hoy
+fecha|a cuánto estamos
+fecha|qué fecha es
+fecha|en qué mes estamos
+calculo|cuanto es 7 por 7
+calculo|cual es la raiz cuadrada de 144
+calculo|cuanto s 7 mas 7
+calculo|cuánto da 15 por ciento de 200
+calculo|calculame 25 al cuadrado
+calculo|dividí 100 entre 4
+calculo|cuanto es 8 elevado a 3
+calculo|sumame 450 y 230
+animo|estoy aburrido
+animo|me aburro un montón
+animo|estoy re cansado
+animo|tuve un mal día
+animo|estoy contento hoy
+animo|hoy estoy con mucho sueño
+animo|me siento medio bajoneado
+nada|cantame una canción
+nada|hola sdajdjdaijdjiajidajijd
+nada|las naranjas son lindas
+nada|asdfgh
+nada|xxxxx
+nada|bailame algo
+nada|el perro de mi vecino ladra mucho
+nada|banana verde
+nada|qwerty
+# --- Más difíciles: otras formas de decirlo, frases largas, tipeo feo
+abrir|che velin me hacés el favor de abrirme el paint que quiero dibujar algo
+abrir|necesito escribir una nota rapida, abrime algo para eso
+abrir|quiero jugar al minecraft
+abrir|abrime esa cosa de internet
+abrir|abir el navegador
+abrir|abri la carpeta donde estan mis bajadas
+abrir|me gustaria ver mis descargas
+abrir|ponme el bloc de notas
+buscar|ayer guarde un pdf de ingles y ahora no lo encuentro
+buscar|tenia un excel con las cuentas del mes y no se donde quedo
+buscar|ayudame a ubicar las fotos de las vacaciones
+buscar|que habre hecho con el zip de los mods
+buscar|bsuca el pdf de historia
+buscar|dnde esta el word de la tesis
+buscar|el documento ese del trabajo practico, donde lo dejé
+ordenar|tengo el escritorio lleno de cosas, hace algo
+ordenar|me da verguenza como tengo las descargas, acomodalas
+ordenar|ordenme las descargas
+ordenar|esto es un caos, poné cada archivo en su lugar
+ordenar|quiero que todo quede prolijo en documentos
+deshacer|uh no, eso no, volvé atras
+deshacer|dejalo como estaba antes de ordenar
+deshacer|te pedi que ordenes pero me arrepenti, revertilo
+deshacer|undo
+saludo|buenas, como va
+saludo|hola holaaa
+saludo|eeeey
+saludo|bnas
+estado|che y vos que tal andas
+estado|todo en orden por ahi
+gracias|ahi quedo perfecto, mil gracias
+gracias|gracias loco me ayudaste un monton
+despedida|bueno yo me voy yendo, chau
+despedida|hasta la proxima
+identidad|che y vos que sos exactamente
+identidad|quien es velin pal
+capacidades|que se puede hacer con vos
+capacidades|decime que me podes ofrecer
+chiste|me contas algun chiste malo
+chiste|quiero reirme un rato
+queja|no hiciste nada de lo que te pedi
+queja|que mal que funcionas
+internet|me decis si mañana hace frio
+internet|decime cuanto esta el dolar hoy
+internet|reproduci una cancion de los redondos
+internet|mandale un mensaje a mi hermana
+hora|decime que hora es porfa
+hora|q hora es
+fecha|a que dia estamos hoy
+fecha|me decis la fecha de hoy
+calculo|cuanto es 345 por 12
+calculo|decime cuanto es 1000 menos 250
+calculo|raiz de 625
+calculo|cuanto es 12 al cubo
+calculo|el 10 por ciento de 80
+animo|uf estoy re cansado hoy
+animo|hoy me siento medio mal
+animo|que aburrimiento che
+nada|hoy comi milanesas con puré
+nada|mi prima se casa el sabado
+nada|jajaja
+nada|lorem ipsum dolor
+nada|tengo una tortuga que se llama manuelita
