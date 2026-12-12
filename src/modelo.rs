@@ -8,7 +8,7 @@
 //! ninguna instrucción especial: son cuentas comunes con `f32`.
 
 /// Intenciones, en el orden en que las devuelve el modelo.
-pub const CLASES: [&str; 18] = [
+pub const CLASES: [&str; 19] = [
     "abrir",
     "buscar",
     "ordenar",
@@ -26,6 +26,7 @@ pub const CLASES: [&str; 18] = [
     "fecha",
     "calculo",
     "animo",
+    "saber",
     "nada",
 ];
 

@@ -204,3 +204,23 @@ nada|mi prima se casa el sabado
 nada|jajaja
 nada|lorem ipsum dolor
 nada|tengo una tortuga que se llama manuelita
+saber|que es una red neuronal?
+saber|qué es la fotosíntesis
+saber|quién fue San Martín
+saber|cuál es la capital de Francia
+saber|contame sobre los dinosaurios
+saber|hablame del sistema solar
+saber|que paso en la segunda guerra mundial
+saber|cuantos habitantes tiene Brasil
+saber|wikipedia mozart
+saber|explicame como funciona un volcan
+saber|quien es Messi
+saber|sabes algo de los agujeros negros
+saber|para que sirve el adn
+saber|que significa democracia
+saber|dame datos de Einstein
+saber|que son los hongos
+saber|decime quien descubrio america
+saber|donde nacio Borges
+saber|para que sirve un transistor
+saber|cuanto mide el everest

@@ -11,6 +11,7 @@ mod modelo;
 mod orden;
 mod ordenar;
 mod plataforma;
+mod wikipedia;
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use cerebro::{Cerebro, Intencion};
 use orden::{normalizar, Carpeta, Orden, Tipo};
+use wikipedia::Wikipedia;
 
 /// Por debajo de esta seguridad, o con poca ventaja sobre la segunda opción,
 /// pregunta en vez de proponer.
@@ -47,6 +49,7 @@ fn main() -> ExitCode {
         ultima: None,
         ultimos: Vec::new(),
         ultima_orden: None,
+        wiki: None,
     };
 
     let resultado = if pal.conversando {
@@ -66,6 +69,17 @@ fn main() -> ExitCode {
     }
 }
 
+/// `wikipedia.bin` en la carpeta de datos o al lado del programa.
+fn ruta_wikipedia() -> Option<PathBuf> {
+    let al_lado = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|c| c.join("wikipedia.bin")));
+    [archivo_datos("wikipedia.bin"), al_lado]
+        .into_iter()
+        .flatten()
+        .find(|r| r.is_file())
+}
+
 fn archivo_datos(nombre: &str) -> Option<PathBuf> {
     plataforma::carpeta_datos().map(|c| c.join(nombre))
 }
@@ -83,6 +97,8 @@ struct Pal<E: BufRead, S: Write> {
     ultimos: Vec<PathBuf>,
     /// Lo último que se hizo, para «de nuevo» y «y el escritorio?».
     ultima_orden: Option<Orden>,
+    /// Se abre la primera vez que hace falta.
+    wiki: Option<Wikipedia>,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -140,6 +156,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "indexar" if resto.is_empty() => return self.indexar(),
             "aprendido" if resto.is_empty() => return self.aprendido(),
             "olvidar" if resto.is_empty() => return self.olvidar(),
+            "wiki" | "wikipedia" if !resto.is_empty() => return self.saber(resto),
             "corregir" if resto.is_empty() => {
                 return match self.ultima.clone() {
                     Some(frase) => self.ensenar(&frase),
@@ -673,6 +690,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
         match intencion {
             Intencion::Capacidades => self.ayuda(),
+            Intencion::Saber => self.saber(texto),
             Intencion::Calculo => self.decir(
                 "Esa cuenta no la pude resolver. Probá así: «cuánto es 12 por 7», \
                  «raíz cuadrada de 144», «el 20 % de 300», «2 elevado a 10».",
@@ -723,6 +741,45 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 None => Ok(()),
             },
         }
+    }
+
+    /// Responde con la introducción del artículo de Wikipedia que mejor calza.
+    fn saber(&mut self, pregunta: &str) -> io::Result<()> {
+        if self.wiki.is_none() {
+            let Some(ruta) = ruta_wikipedia() else {
+                return self.decir(&format!(
+                    "Para responder eso necesito el archivo wikipedia.bin (se baja una sola vez de \
+                     https://github.com/Brhenja/Velin-Pal/releases). Ponelo en: {}",
+                    plataforma::carpeta_datos().map_or("(carpeta de datos)".into(), |c| c.display().to_string())
+                ));
+            };
+            match Wikipedia::abrir(&ruta) {
+                Ok(w) => self.wiki = Some(w),
+                Err(e) => return self.decir(&format!("No pude abrir {}: {e}", ruta.display())),
+            }
+        }
+        let tema = wikipedia::tema(pregunta);
+        let Some(wiki) = self.wiki.as_mut() else {
+            return Ok(());
+        };
+        let inicio = Instant::now();
+        let resultados = match wiki.buscar(&tema, 3) {
+            Ok(r) => r,
+            Err(e) => return self.decir(&format!("Se rompió la lectura de Wikipedia: {e}")),
+        };
+        let ms = inicio.elapsed().as_secs_f64() * 1000.0;
+        let Some(primero) = resultados.first() else {
+            return self.decir(&format!("No encontré nada sobre «{tema}» en Wikipedia."));
+        };
+        self.decir(&format!("Wikipedia · {}", primero.titulo))?;
+        self.decir(&primero.intro)?;
+        if resultados.len() > 1 {
+            let otros: Vec<&str> = resultados[1..].iter().map(|a| a.titulo.as_str()).collect();
+            self.decir(&format!("(También podría ser: {}.)", otros.join(", ")))?;
+        }
+        self.decir(&format!(
+            "(Buscado en {ms:.0} ms. Texto de Wikipedia, licencia CC BY-SA.)"
+        ))
     }
 
     fn ensenar(&mut self, texto: &str) -> io::Result<()> {
@@ -803,7 +860,8 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         self.decir("Abro programas y carpetas, busco archivos, ordeno carpetas y charlo.")?;
         self.decir("Probá: «abrí paint», «buscá el zip de mods», «ordená el escritorio»,")?;
         self.decir("«deshacé», «y descargas?», «de nuevo», «cuánto es 12 por 7»,")?;
-        self.decir("«raíz cuadrada de 144», «contame un chiste», «me llamo ...».")?;
+        self.decir("«raíz cuadrada de 144», «contame un chiste», «me llamo ...»,")?;
+        self.decir("«qué es una red neuronal», «quién fue San Martín» (con wikipedia.bin).")?;
         self.decir("Si hablás de otra forma, intento adivinar y aprendo de tu respuesta.")?;
         self.decir("pensa <frase>  muestra qué opina la red neuronal")?;
         self.decir("corregir       enseñarle de nuevo la última frase dudosa")?;
@@ -829,6 +887,20 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
         if let Some(carpeta) = plataforma::carpeta_datos() {
             self.decir(&format!("Guardo todo en: {}", carpeta.display()))?;
+        }
+        match ruta_wikipedia() {
+            Some(r) => match Wikipedia::abrir(&r) {
+                Ok(w) => self.decir(&format!(
+                    "Wikipedia: {} artículos ({})",
+                    w.cantidad(),
+                    r.display()
+                ))?,
+                Err(e) => self.decir(&format!(
+                    "Wikipedia: {} no se puede abrir: {e}",
+                    r.display()
+                ))?,
+            },
+            None => self.decir("Wikipedia: no está (wikipedia.bin)")?,
         }
         Ok(())
     }

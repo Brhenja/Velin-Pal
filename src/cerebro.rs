@@ -26,11 +26,12 @@ pub enum Intencion {
     Fecha,
     Calculo,
     Animo,
+    Saber,
     Nada,
 }
 
 /// En el mismo orden que `modelo::CLASES`.
-pub const TODAS: [(Intencion, &str); 18] = [
+pub const TODAS: [(Intencion, &str); 19] = [
     (Intencion::Abrir, "abrir"),
     (Intencion::Buscar, "buscar"),
     (Intencion::Ordenar, "ordenar"),
@@ -48,6 +49,7 @@ pub const TODAS: [(Intencion, &str); 18] = [
     (Intencion::Fecha, "fecha"),
     (Intencion::Calculo, "calculo"),
     (Intencion::Animo, "animo"),
+    (Intencion::Saber, "saber"),
     (Intencion::Nada, "nada"),
 ];
 

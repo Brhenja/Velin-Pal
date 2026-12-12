@@ -1,0 +1,350 @@
+//! Búsqueda en un archivo `wikipedia.bin` (lo arma `tools/wiki_construir.py`).
+//! El archivo se lee de a pedazos con el disco: en memoria solo quedan las
+//! tablas de palabras y de títulos.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
+/// Palabras que no ayudan a encontrar nada (las mismas que en el constructor).
+const PARADAS: &[&str] = &[
+    "a", "al", "algo", "algunas", "algunos", "ante", "antes", "aquel", "aquella", "aqui", "asi",
+    "aun", "aunque", "bajo", "cada", "como", "con", "contra", "cual", "cuales", "cuando", "de",
+    "del", "desde", "donde", "dos", "e", "el", "ella", "ellas", "ellos", "en", "entre", "era",
+    "eran", "es", "esa", "esas", "ese", "eso", "esos", "esta", "estaba", "estan", "este", "esto",
+    "estos", "fue", "fueron", "ha", "han", "hasta", "hay", "la", "las", "le", "les", "lo", "los",
+    "mas", "me", "mi", "mis", "mucho", "muy", "ni", "no", "nos", "o", "otra", "otras", "otro",
+    "otros", "para", "pero", "por", "porque", "que", "se", "sea", "segun", "ser", "si", "sin",
+    "sobre", "su", "sus", "tambien", "tan", "tanto", "te", "tiene", "tienen", "todo", "tras", "tu",
+    "tus", "un", "una", "uno", "unos", "y", "ya", "the", "of", "and",
+];
+
+/// Cuántas entradas de una palabra se miran como máximo (las primeras son
+/// de los artículos más importantes).
+const MAX_POSTINGS: usize = 40_000;
+
+pub struct Wikipedia {
+    archivo: File,
+    docs: usize,
+    o_idx: u64,
+    o_docs: u64,
+    o_post: u64,
+    terminos: Vec<(u32, u32, u32)>,
+    titulos: Vec<(u64, u32)>,
+}
+
+pub struct Articulo {
+    pub titulo: String,
+    pub intro: String,
+}
+
+fn fnv32(s: &str) -> u32 {
+    let mut h: u32 = 0x811C_9DC5;
+    for b in s.bytes() {
+        h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
+fn fnv64(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.bytes() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Palabras en minúsculas y sin acentos (la ñ se conserva), igual que el constructor.
+pub fn palabras(texto: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    let mut actual = String::new();
+    for c in texto.chars().flat_map(char::to_lowercase) {
+        let c = match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            otra => otra,
+        };
+        if c.is_ascii_lowercase() || c.is_ascii_digit() || c == 'ñ' {
+            actual.push(c);
+        } else if !actual.is_empty() {
+            v.push(std::mem::take(&mut actual));
+        }
+    }
+    if !actual.is_empty() {
+        v.push(actual);
+    }
+    v
+}
+
+fn u32_en(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
+}
+
+fn u64_en(b: &[u8], i: usize) -> u64 {
+    let mut x = [0u8; 8];
+    x.copy_from_slice(&b[i..i + 8]);
+    u64::from_le_bytes(x)
+}
+
+impl Wikipedia {
+    pub fn abrir(ruta: &Path) -> io::Result<Wikipedia> {
+        let mut archivo = File::open(ruta)?;
+        let malo = || io::Error::new(io::ErrorKind::InvalidData, "wikipedia.bin está dañado");
+        let mut cab = [0u8; 64];
+        archivo.read_exact(&mut cab)?;
+        if &cab[..4] != b"VPW1" {
+            return Err(malo());
+        }
+        let (docs, n_terminos, n_titulos) = (
+            u32_en(&cab, 4) as usize,
+            u32_en(&cab, 8) as usize,
+            u32_en(&cab, 12) as usize,
+        );
+        let (o_idx, o_docs, o_terminos, o_post, o_titulos) = (
+            u64_en(&cab, 20),
+            u64_en(&cab, 28),
+            u64_en(&cab, 36),
+            u64_en(&cab, 44),
+            u64_en(&cab, 52),
+        );
+        let mut leer_tabla = |desde: u64, n: usize, ancho: usize| -> io::Result<Vec<u8>> {
+            archivo.seek(SeekFrom::Start(desde))?;
+            let mut b = vec![0u8; n * ancho];
+            archivo.read_exact(&mut b).map_err(|_| malo())?;
+            Ok(b)
+        };
+        let t = leer_tabla(o_terminos, n_terminos, 12)?;
+        let terminos = (0..n_terminos)
+            .map(|i| {
+                (
+                    u32_en(&t, i * 12),
+                    u32_en(&t, i * 12 + 4),
+                    u32_en(&t, i * 12 + 8),
+                )
+            })
+            .collect();
+        let t = leer_tabla(o_titulos, n_titulos, 12)?;
+        let titulos = (0..n_titulos)
+            .map(|i| (u64_en(&t, i * 12), u32_en(&t, i * 12 + 8)))
+            .collect();
+        Ok(Wikipedia {
+            archivo,
+            docs,
+            o_idx,
+            o_docs,
+            o_post,
+            terminos,
+            titulos,
+        })
+    }
+
+    pub fn cantidad(&self) -> usize {
+        self.docs
+    }
+
+    fn documento(&mut self, id: u32) -> io::Result<Articulo> {
+        let mut b = [0u8; 4];
+        self.archivo
+            .seek(SeekFrom::Start(self.o_idx + u64::from(id) * 4))?;
+        self.archivo.read_exact(&mut b)?;
+        let desde = self.o_docs + u64::from(u32::from_le_bytes(b));
+        self.archivo.seek(SeekFrom::Start(desde))?;
+        let mut cab = [0u8; 2];
+        self.archivo.read_exact(&mut cab)?;
+        let mut titulo = vec![0u8; usize::from(cab[1])];
+        self.archivo.read_exact(&mut titulo)?;
+        let mut largo = [0u8; 2];
+        self.archivo.read_exact(&mut largo)?;
+        let mut intro = vec![0u8; usize::from(u16::from_le_bytes(largo))];
+        self.archivo.read_exact(&mut intro)?;
+        Ok(Articulo {
+            titulo: String::from_utf8_lossy(&titulo).into_owned(),
+            intro: String::from_utf8_lossy(&intro).into_owned(),
+        })
+    }
+
+    fn postings(&mut self, desde: u32, cantidad: u32) -> io::Result<Vec<u32>> {
+        let n = (cantidad as usize).min(MAX_POSTINGS);
+        self.archivo
+            .seek(SeekFrom::Start(self.o_post + u64::from(desde) * 4))?;
+        let mut b = vec![0u8; n * 4];
+        self.archivo.read_exact(&mut b)?;
+        Ok((0..n).map(|i| u32_en(&b, i * 4)).collect())
+    }
+
+    /// Los artículos que mejor responden a `consulta`, el mejor primero.
+    pub fn buscar(&mut self, consulta: &str, cuantos: usize) -> io::Result<Vec<Articulo>> {
+        let todas = palabras(consulta);
+        let utiles: Vec<&String> = {
+            let mut v: Vec<&String> = todas
+                .iter()
+                .filter(|p| !PARADAS.contains(&p.as_str()))
+                .collect();
+            v.dedup();
+            v
+        };
+        if utiles.is_empty() || self.docs == 0 {
+            return Ok(Vec::new());
+        }
+        let mut puntaje: HashMap<u32, (f32, usize)> = HashMap::new();
+        for p in &utiles {
+            let h = fnv32(p);
+            let Ok(i) = self.terminos.binary_search_by_key(&h, |t| t.0) else {
+                continue;
+            };
+            let (_, desde, cantidad) = self.terminos[i];
+            let idf = (1.0 + self.docs as f32 / cantidad as f32).ln();
+            for e in self.postings(desde, cantidad)? {
+                let (doc, en_titulo) = (e >> 1, e & 1);
+                let x = puntaje.entry(doc).or_insert((0.0, 0));
+                x.0 += idf * (1.0 + 2.0 * en_titulo as f32);
+                x.1 += 1;
+            }
+        }
+        // Un título igual a lo preguntado gana de lejos.
+        let clave = todas.join(" ");
+        let k = fnv64(&clave);
+        let primero = self.titulos.partition_point(|t| t.0 < k);
+        if let Some(t) = self.titulos.get(primero).filter(|t| t.0 == k) {
+            puntaje.entry(t.1).or_insert((0.0, 0)).0 += 100.0;
+        }
+
+        let n = utiles.len() as f32;
+        let total = self.docs as f32;
+        let mut orden: Vec<(f32, u32)> = puntaje
+            .into_iter()
+            .map(|(doc, (p, coincide))| {
+                let cobertura = (coincide as f32 / n).min(1.0);
+                // Los documentos van de más a menos importantes.
+                let importancia = 1.0 + 0.5 * (1.0 - doc as f32 / total);
+                (p * cobertura * cobertura * importancia, doc)
+            })
+            .collect();
+        orden.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        orden
+            .into_iter()
+            .take(cuantos)
+            .map(|(_, doc)| self.documento(doc))
+            .collect()
+    }
+}
+
+/// De una pregunta («qué es una red neuronal») saca de qué se trata.
+pub fn tema(pregunta: &str) -> String {
+    const FORMULAS: &[&str] = &[
+        "busca en wikipedia ",
+        "buscar en wikipedia ",
+        "explicame que es ",
+        "decime que es ",
+        "me decis que es ",
+        "sabes que es ",
+        "que es lo que es ",
+        "cual es la capital de ",
+        "cual es el significado de ",
+        "cuantos habitantes tiene ",
+        "que quiere decir ",
+        "que significa ",
+        "que paso en ",
+        "que son ",
+        "que es ",
+        "quienes fueron ",
+        "quienes son ",
+        "quien fue ",
+        "quien es ",
+        "contame sobre ",
+        "contame de ",
+        "hablame sobre ",
+        "hablame de ",
+        "cuentame de ",
+        "informacion sobre ",
+        "informacion de ",
+        "explicame ",
+        "definicion de ",
+        "defini ",
+        "wikipedia ",
+        "wiki ",
+    ];
+    let mut t = palabras(pregunta).join(" ") + " ";
+    for f in FORMULAS {
+        if let Some(resto) = t.strip_prefix(f) {
+            t = resto.to_string();
+            break;
+        }
+    }
+    let mut p: Vec<&str> = t.split_whitespace().collect();
+    while p.len() > 1
+        && matches!(
+            p[0],
+            "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas"
+        )
+    {
+        p.remove(0);
+    }
+    p.join(" ")
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn mini() -> Wikipedia {
+        let ruta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/datos/wiki_mini.bin");
+        Wikipedia::abrir(&ruta).expect("falta tests/datos/wiki_mini.bin")
+    }
+
+    #[test]
+    fn saca_el_tema() {
+        assert_eq!(tema("¿Qué es una red neuronal?"), "red neuronal");
+        assert_eq!(tema("quién fue San Martín"), "san martin");
+        assert_eq!(tema("cuál es la capital de Francia?"), "francia");
+        assert_eq!(tema("wiki fotosíntesis"), "fotosintesis");
+        assert_eq!(tema("contame sobre los andes"), "andes");
+    }
+
+    #[test]
+    fn encuentra_por_titulo_y_por_palabras() {
+        let mut w = mini();
+        assert_eq!(w.cantidad(), 6);
+        let r = w.buscar(&tema("¿qué es una red neuronal?"), 3).unwrap();
+        assert_eq!(r[0].titulo, "Red neuronal artificial");
+        assert!(r[0].intro.contains("modelo computacional"));
+
+        let r = w.buscar(&tema("quién fue san martín"), 3).unwrap();
+        assert_eq!(r[0].titulo, "José de San Martín");
+
+        let r = w.buscar("fotosintesis", 3).unwrap();
+        assert_eq!(r[0].titulo, "Fotosíntesis");
+
+        // Por el título sin el paréntesis, y con el otro significado cerca.
+        let r = w.buscar("mercurio", 3).unwrap();
+        assert_eq!(r.len(), 2);
+        assert!(r.iter().all(|a| a.titulo.starts_with("Mercurio")));
+
+        // Con palabras del texto, no solo del título.
+        let r = w.buscar("capital paris", 3).unwrap();
+        assert_eq!(r[0].titulo, "Francia");
+    }
+
+    #[test]
+    fn no_inventa() {
+        let mut w = mini();
+        assert!(w.buscar("zzzqwx", 3).unwrap().is_empty());
+        assert!(w.buscar("el de la", 3).unwrap().is_empty());
+        // La lista descartada no está.
+        assert!(w.buscar("lista de cosas", 3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn archivo_dañado() {
+        let ruta = std::env::temp_dir().join(format!("velin-mal-{}.bin", std::process::id()));
+        std::fs::write(&ruta, b"no es un indice").unwrap();
+        assert!(Wikipedia::abrir(&ruta).is_err());
+        std::fs::remove_file(ruta).unwrap();
+    }
+}

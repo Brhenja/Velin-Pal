@@ -214,10 +214,9 @@ def internet():
                      "despertame a las 7", "anotame una cita", "avisame en 10 minutos", "programa un temporizador",
                      "cuando es el proximo feriado", "que dia es el feriado", "cuanto falta para navidad"])
     return pick(["busca en google", "buscá en internet", "traduci esto al ingles", "dame una receta de milanesas",
-                 "quien gano el partido", "resultado del partido", "wikipedia", "como llego al centro",
-                 "como esta el transito", "busca en youtube", "que significa esta palabra", "cual es la capital de francia",
-                 "quien es el presidente", "cuanto mide el everest", "cuantos habitantes tiene argentina",
-                 "como se dice hola en ingles", "contame un dato curioso del universo", "que es la fotosintesis"])
+                 "quien gano el partido", "resultado del partido", "como llego al centro",
+                 "como esta el transito", "busca en youtube", "quien es el presidente", "como se dice hola en ingles",
+                 "quien va ganando el campeonato", "que paso hoy con el dolar", "a que hora juega river"])
 
 def hora():
     return pick(["que hora es", "qué hora es", "me decis la hora", "la hora", "que horas son", "tenes hora",
@@ -251,6 +250,56 @@ def calculo():
     if t < 0.92:
         return f"{pick(['multiplica', 'multiplicá'])} {a} por {b}"
     return f"{pre} ({a} + {b}) * {R.randint(2, 9)}".strip()
+
+
+CONCEPTOS = ["la fotosintesis", "una red neuronal", "la gravedad", "el sistema solar", "la democracia", "un agujero negro",
+             "la inflacion", "el adn", "una celula", "la revolucion industrial", "el cambio climatico", "internet",
+             "un virus", "la electricidad", "el big bang", "la evolucion", "un volcan", "la energia solar", "el petroleo",
+             "la relatividad", "un algoritmo", "la inteligencia artificial", "el renacimiento", "la tectonica de placas",
+             "un eclipse", "la mitosis", "el efecto invernadero", "la teoria de cuerdas", "la fisica cuantica", "un huracan",
+             "la economia", "el capitalismo", "el feudalismo", "la filosofia", "el tango", "el futbol", "el ajedrez",
+             "la musica", "el cine", "la pintura", "un atomo", "una molecula", "el ciclo del agua", "la vitamina c",
+             "la diabetes", "la lengua castellana", "el sistema nervioso", "la sangre", "los dinosaurios", "los andes",
+             "el amazonas", "la antartida", "el oceano pacifico", "la luna", "marte", "jupiter", "la via lactea", "linux",
+             "windows", "el lenguaje rust", "python", "un transistor", "la fibra optica", "el mate", "el asado", "el dulce de leche",
+             "la guerra fria", "la segunda guerra mundial", "el imperio romano", "los incas", "los mayas", "la revolucion francesa",
+             "el holocausto", "la independencia argentina", "el cruce de los andes", "las pirámides de egipto", "el coliseo",
+             "un terremoto", "un tsunami", "la lluvia acida", "el reciclaje", "la biodiversidad", "los hongos", "las abejas",
+             "los tiburones", "las ballenas", "el cerebro humano", "el corazon", "los pulmones", "el sistema inmunologico"]
+PERSONAS = ["san martin", "belgrano", "einstein", "newton", "darwin", "maradona", "messi", "borges", "cortazar", "gardel",
+            "evita peron", "napoleon", "cleopatra", "leonardo da vinci", "picasso", "mozart", "beethoven", "galileo",
+            "marie curie", "tesla", "alan turing", "ada lovelace", "gandhi", "mandela", "churchill", "sarmiento", "alfonsina storni",
+            "frida kahlo", "che guevara", "simon bolivar", "colon", "magallanes", "hipatia", "aristoteles", "platon", "socrates",
+            "cervantes", "shakespeare", "stephen hawking", "carl sagan", "juana azurduy", "mafalda", "quino", "charly garcia"]
+PAISES = ["francia", "argentina", "espana", "italia", "alemania", "japon", "china", "brasil", "chile", "mexico", "peru",
+          "uruguay", "paraguay", "bolivia", "colombia", "canada", "egipto", "grecia", "rusia", "india", "australia", "portugal",
+          "inglaterra", "suiza", "noruega", "turquia", "cuba", "venezuela", "ecuador", "sudafrica"]
+EVENTOS = ["1810", "la revolucion de mayo", "la guerra de malvinas", "1945", "la caida del muro de berlin", "el hundimiento del titanic",
+           "la llegada a la luna", "el mundial del 78", "la crisis de 2001", "la primera guerra mundial", "la peste negra"]
+
+def saber():
+    t = R.random()
+    c = pick(CONCEPTOS)
+    p = pick(PERSONAS)
+    pa = pick(PAISES)
+    if t < 0.28:
+        return pick(["que es", "que son", "que significa", "defini", "explicame que es", "decime que es", "me explicas que es",
+                     "sabes que es", "me decis que es", "que quiere decir", "como se define", "de que se trata"]) + " " + c
+    if t < 0.48:
+        return pick(["quien fue", "quien es", "quienes fueron", "contame de", "contame sobre", "hablame de", "que sabes de",
+                     "dame datos de", "informacion sobre", "cuando nacio", "donde nacio", "por que es famoso", "que hizo"]) + " " + p
+    if t < 0.62:
+        return pick(["cual es la capital de", "cuantos habitantes tiene", "donde queda", "que idioma se habla en",
+                     "contame sobre", "que moneda usa", "cual es la bandera de", "que continente es"]) + " " + pa
+    if t < 0.72:
+        return pick(["que paso en", "contame sobre", "explicame", "cuando fue", "por que paso", "que causo"]) + " " + pick(EVENTOS)
+    if t < 0.84:
+        return pick(["como funciona", "para que sirve", "como se forma", "de que esta hecho", "como se produce", "por que existe",
+                     "cual es la importancia de", "cuanto mide", "cuanto pesa"]) + " " + c
+    if t < 0.92:
+        return pick(["wikipedia", "wiki", "buscame en wikipedia", "busca en wikipedia", "mira en wikipedia"]) + " " + pick([c, p, pa])
+    return pick(["sabes algo de", "sabes sobre", "me contas algo de", "decime algo sobre", "quiero saber de", "quiero aprender sobre",
+                 "necesito informacion de", "contame un dato de", "una curiosidad de"]) + " " + pick([c, p, pa])
 
 def animo():
     return pick(["estoy aburrido", "me aburro", "estoy cansado", "estoy re cansado", "estoy triste", "estoy mal",
@@ -301,7 +350,7 @@ GENERADORES = {
     "saludo": (saludo, 900), "estado": (estado, 900), "gracias": (gracias, 900), "despedida": (despedida, 900),
     "identidad": (identidad, 900), "capacidades": (capacidades, 900), "chiste": (chiste, 900), "queja": (queja, 900),
     "internet": (internet, 3500), "hora": (hora, 700), "fecha": (fecha, 700), "calculo": (calculo, 2500),
-    "animo": (animo, 1200), "nada": (nada, 4500),
+    "animo": (animo, 1200), "saber": (saber, 5000), "nada": (nada, 4500),
 }
 
 # ------------------------------------------------------------------ ruido de superficie
