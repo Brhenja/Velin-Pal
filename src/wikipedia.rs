@@ -39,6 +39,17 @@ pub struct Articulo {
     pub intro: String,
 }
 
+/// Quita la s o es final: «dinosaurios» encuentra «dinosaurio».
+fn raiz(w: &str) -> &str {
+    if w.chars().count() > 4 && w.ends_with("es") {
+        &w[..w.len() - 2]
+    } else if w.chars().count() > 3 && w.ends_with('s') {
+        &w[..w.len() - 1]
+    } else {
+        w
+    }
+}
+
 fn fnv32(s: &str) -> u32 {
     let mut h: u32 = 0x811C_9DC5;
     for b in s.bytes() {
@@ -180,11 +191,13 @@ impl Wikipedia {
     /// Los artículos que mejor responden a `consulta`, el mejor primero.
     pub fn buscar(&mut self, consulta: &str, cuantos: usize) -> io::Result<Vec<Articulo>> {
         let todas = palabras(consulta);
-        let utiles: Vec<&String> = {
-            let mut v: Vec<&String> = todas
+        let utiles: Vec<&str> = {
+            let mut v: Vec<&str> = todas
                 .iter()
                 .filter(|p| !PARADAS.contains(&p.as_str()))
+                .map(|p| raiz(p))
                 .collect();
+            v.sort_unstable();
             v.dedup();
             v
         };
@@ -206,12 +219,24 @@ impl Wikipedia {
                 x.1 += 1;
             }
         }
-        // Un título igual a lo preguntado gana de lejos.
+        // Un título igual a lo preguntado gana de lejos; si solo coincide el
+        // título sin el paréntesis, suma menos (puede haber varios significados).
         let clave = todas.join(" ");
         let k = fnv64(&clave);
         let primero = self.titulos.partition_point(|t| t.0 < k);
         if let Some(t) = self.titulos.get(primero).filter(|t| t.0 == k) {
             puntaje.entry(t.1).or_insert((0.0, 0)).0 += 100.0;
+        }
+        let k = fnv64(&format!("~{clave}"));
+        let primero = self.titulos.partition_point(|t| t.0 < k);
+        let base: Vec<u32> = self.titulos[primero..]
+            .iter()
+            .take_while(|t| t.0 == k)
+            .take(5)
+            .map(|t| t.1)
+            .collect();
+        for doc in base {
+            puntaje.entry(doc).or_insert((0.0, 0)).0 += 4.0;
         }
 
         let n = utiles.len() as f32;
@@ -221,16 +246,40 @@ impl Wikipedia {
             .map(|(doc, (p, coincide))| {
                 let cobertura = (coincide as f32 / n).min(1.0);
                 // Los documentos van de más a menos importantes.
-                let importancia = 1.0 + 0.5 * (1.0 - doc as f32 / total);
+                let rango = 1.0 - doc as f32 / total;
+                let importancia = 1.0 + 2.0 * rango * rango;
                 (p * cobertura * cobertura * importancia, doc)
             })
             .collect();
         orden.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        orden
-            .into_iter()
-            .take(cuantos)
-            .map(|(_, doc)| self.documento(doc))
-            .collect()
+        orden.truncate(20);
+
+        // Entre los mejores, un título que es justo lo preguntado vale más
+        // que uno con muchas palabras de más.
+        let mut candidatos = Vec::new();
+        for (p, doc) in orden {
+            let articulo = self.documento(doc)?;
+            let sin_parentesis = articulo.titulo.split(" (").next().unwrap_or("");
+            let mut titulo: Vec<String> = palabras(sin_parentesis)
+                .into_iter()
+                .filter(|w| !PARADAS.contains(&w.as_str()))
+                .map(|w| raiz(&w).to_string())
+                .collect();
+            titulo.sort_unstable();
+            titulo.dedup();
+            let comunes = titulo
+                .iter()
+                .filter(|w| utiles.contains(&w.as_str()))
+                .count() as f32;
+            let factor = if titulo.iter().map(String::as_str).eq(utiles.iter().copied()) {
+                1.2
+            } else {
+                0.7 + 0.3 * comunes / titulo.len().max(1) as f32
+            };
+            candidatos.push((p * factor, articulo));
+        }
+        candidatos.sort_by(|a, b| b.0.total_cmp(&a.0));
+        Ok(candidatos.into_iter().take(cuantos).map(|c| c.1).collect())
     }
 }
 
@@ -310,7 +359,7 @@ mod pruebas {
     #[test]
     fn encuentra_por_titulo_y_por_palabras() {
         let mut w = mini();
-        assert_eq!(w.cantidad(), 6);
+        assert_eq!(w.cantidad(), 9);
         let r = w.buscar(&tema("¿qué es una red neuronal?"), 3).unwrap();
         assert_eq!(r[0].titulo, "Red neuronal artificial");
         assert!(r[0].intro.contains("modelo computacional"));
@@ -318,13 +367,22 @@ mod pruebas {
         let r = w.buscar(&tema("quién fue san martín"), 3).unwrap();
         assert_eq!(r[0].titulo, "José de San Martín");
 
+        // Entre varios significados gana el más importante, y sin restos de plantillas.
+        let r = w.buscar("san martin", 3).unwrap();
+        assert_eq!(r[0].titulo, "José de San Martín");
+        assert!(r.iter().all(|a| !a.intro.contains("{{")));
+
+        // El plural encuentra el singular, y el título corto gana al largo.
+        let r = w.buscar(&tema("¿qué eran los dinosaurios?"), 3).unwrap();
+        assert_eq!(r[0].titulo, "Dinosaurio");
+
         let r = w.buscar("fotosintesis", 3).unwrap();
         assert_eq!(r[0].titulo, "Fotosíntesis");
 
         // Por el título sin el paréntesis, y con el otro significado cerca.
         let r = w.buscar("mercurio", 3).unwrap();
-        assert_eq!(r.len(), 2);
-        assert!(r.iter().all(|a| a.titulo.starts_with("Mercurio")));
+        assert!(r.len() >= 2);
+        assert!(r.iter().take(2).all(|a| a.titulo.starts_with("Mercurio")));
 
         // Con palabras del texto, no solo del título.
         let r = w.buscar("capital paris", 3).unwrap();

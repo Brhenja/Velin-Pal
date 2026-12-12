@@ -48,6 +48,28 @@ def palabras(texto):
 
 
 
+def raiz(w):
+    """Quita la s o es final para que «dinosaurios» encuentre «dinosaurio»."""
+    if len(w) > 4 and w.endswith("es"):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s"):
+        return w[:-1]
+    return w
+
+
+def limpiar(t):
+    """Saca restos de marcas de wikitexto que quedan en el texto."""
+    for _ in range(4):
+        t = re.sub(r"\{\{[^{}]*\}\}", "", t)
+    t = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", t)
+    t = re.sub(r"<[^>]+>", "", t)
+    t = t.replace("'" * 3, "").replace("'" * 2, "").replace("&nbsp;", " ")
+    t = re.sub(r"\(\s*[,;:\s]*\)", "", t)
+    t = re.sub(r"\(([^()]*?),\s*\)", r"(\1)", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return re.sub(r"\s+([,.;:])", r"\1", t)
+
+
 def fnv32(s):
     h = 0x811C9DC5
     for b in s.encode("utf-8"):
@@ -67,7 +89,13 @@ def clave_titulo(titulo):
 
 
 def introduccion(texto, maximo=600):
-    partes = [p.strip() for p in texto.split("\n") if p.strip()]
+    partes = []
+    for p in texto.split("\n"):
+        p = limpiar(p)
+        # Restos de plantillas, listas y títulos no son una introducción.
+        if len(p) < 40 or "{{" in p or "}}" in p or p[0] in "|=*#:;!":
+            continue
+        partes.append(p)
     if not partes:
         return ""
     intro = partes[0]
@@ -147,15 +175,16 @@ def construir(origen, salida, maximo, minimo=400):
         desplazamientos.append(len(bloque_docs))
         bloque_docs += struct.pack("<BB", imp, len(t)) + t + struct.pack("<H", len(e)) + e
 
-        en_titulo = set(palabras(titulo)) - PARADAS
-        en_intro = set(palabras(intro)) - PARADAS
+        en_titulo = {raiz(w) for w in palabras(titulo) if w not in PARADAS}
+        en_intro = {raiz(w) for w in palabras(intro) if w not in PARADAS}
         for w in en_titulo | en_intro:
             posting.setdefault(fnv32(w), []).append((i << 1) | (1 if w in en_titulo else 0))
         clave = clave_titulo(titulo)
         titulos.append((fnv64(clave), i))
         base = clave_titulo(re.sub(r"\s*\(.*?\)", "", titulo))
         if base and base != clave:
-            titulos.append((fnv64(base), i))
+            # Con «~» delante: coincide con el título sin el paréntesis.
+            titulos.append((fnv64("~" + base), i))
     titulos.sort()
 
     # Los términos que aparecen en casi todo no aportan: se descartan.
