@@ -41,7 +41,9 @@ pub struct Articulo {
 
 /// Quita la s o es final: «dinosaurios» encuentra «dinosaurio».
 fn raiz(w: &str) -> &str {
-    if w.chars().count() > 4 && w.ends_with("es") {
+    let b = w.as_bytes();
+    // «redes» → «red», pero «borges» → «borge» (no es plural de «borg»).
+    if b.len() > 4 && w.ends_with("es") && b"lrndzs".contains(&b[b.len() - 3]) {
         &w[..w.len() - 2]
     } else if w.chars().count() > 3 && w.ends_with('s') {
         &w[..w.len() - 1]
@@ -276,7 +278,13 @@ impl Wikipedia {
             } else {
                 0.7 + 0.3 * comunes / titulo.len().max(1) as f32
             };
-            candidatos.push((p * factor, articulo));
+            // Los artículos con aclaración entre paréntesis son casos particulares.
+            let particular = if articulo.titulo.contains(" (") {
+                0.75
+            } else {
+                1.0
+            };
+            candidatos.push((p * factor * particular, articulo));
         }
         candidatos.sort_by(|a, b| b.0.total_cmp(&a.0));
         Ok(candidatos.into_iter().take(cuantos).map(|c| c.1).collect())

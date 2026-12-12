@@ -28,6 +28,9 @@ import struct
 import sys
 import unicodedata
 
+MARCAS_DESAMBIGUACION = ("puede referirse a", "hace referencia a varios", "puede hacer referencia a", "suele referirse a",
+                         "se refiere a:", "pueden referirse a", "es el nombre de varios", "puede designar")
+
 PARADAS = set("""a al algo algunas algunos ante antes aquel aquella aqui asi aun aunque bajo cada como con contra cual
 cuales cuando de del desde donde dos e el ella ellas ellos en entre era eran es esa esas ese eso esos esta estaba estan
 este esto estos fue fueron ha han hasta hay la las le les lo los mas me mi mis mucho muy ni no nos o otra otras otro otros
@@ -50,7 +53,8 @@ def palabras(texto):
 
 def raiz(w):
     """Quita la s o es final para que «dinosaurios» encuentre «dinosaurio»."""
-    if len(w) > 4 and w.endswith("es"):
+    # «redes» -> «red», pero «borges» -> «borge».
+    if len(w) > 4 and w.endswith("es") and w[-3] in "lrndzs":
         return w[:-2]
     if len(w) > 3 and w.endswith("s"):
         return w[:-1]
@@ -134,7 +138,7 @@ def construir(origen, salida, maximo, minimo=400):
         if not texto or len(texto) < minimo or len(titulo) > 120:
             continue
         # Páginas de desambiguación y listas: no sirven para responder.
-        if titulo.lower().startswith(("lista de", "anexo:")) or "puede referirse a" in texto[:300]:
+        if titulo.lower().startswith(("lista de", "anexo:")) or any(m in texto[:300] for m in MARCAS_DESAMBIGUACION):
             continue
         item = (len(texto), n, titulo, texto)
         if len(montón) < maximo:
