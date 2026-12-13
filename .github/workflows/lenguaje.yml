@@ -1,0 +1,50 @@
+name: Modelo de lenguaje
+
+# Baja Qwen2.5-0.5B-Instruct (licencia Apache 2.0), lo convierte al formato de
+# Velin Pal, lo compara con la implementación de referencia y lo publica.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tools/lm_*.py
+      - src/lenguaje.rs
+      - .github/workflows/lenguaje.yml
+
+permissions:
+  contents: write
+
+jobs:
+  lenguaje:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install numpy huggingface_hub transformers
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Bajar el modelo
+        run: |
+          python3 - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download("Qwen/Qwen2.5-0.5B-Instruct", local_dir="modelo",
+                            allow_patterns=["config.json", "tokenizer.json", "tokenizer_config.json",
+                                            "generation_config.json", "model.safetensors"])
+          PY
+          ls -l modelo
+      - run: python3 tools/lm_convertir.py modelo lenguaje.bin
+      - run: cargo build --locked --release
+      - name: Comparar con la referencia (transformers)
+        env:
+          VELIN_EXACTO: "1"
+        run: python3 tools/lm_comparar.py modelo target/release/velin-pal lenguaje.bin
+      - name: Velocidad en este equipo
+        run: |
+          mkdir -p datos/velin-pal && cp lenguaje.bin datos/velin-pal/
+          export XDG_DATA_HOME="$PWD/datos"
+          time target/release/velin-pal ia "Contame en dos oraciones qué es una computadora."
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view datos-lenguaje >/dev/null 2>&1 || gh release create datos-lenguaje \
+            --target "$GITHUB_SHA" --title "Modelo de lenguaje" \
+            --notes "lenguaje.bin: Qwen2.5-0.5B-Instruct (Alibaba Cloud, Apache 2.0) convertido a enteros de 8 bits para el motor de Velin Pal."
+          gh release upload datos-lenguaje lenguaje.bin --clobber
