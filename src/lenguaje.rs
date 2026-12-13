@@ -63,6 +63,9 @@ pub struct Lenguaje {
     hilos: usize,
     /// Cuentas en enteros con SSSE3 (más rápido, un poco menos exacto).
     rapido: bool,
+    /// Tokens que puede decir (texto en español/latino): la salida solo calcula esos.
+    permitidos: Vec<u32>,
+    filtrar: bool,
 }
 
 /// Lo que el modelo ya leyó de la charla (la memoria de atención).
@@ -285,6 +288,19 @@ impl Lenguaje {
         if l.i != datos.len() {
             return Err(malo("lenguaje.bin tiene datos de más"));
         }
+        let permitidos: Vec<u32> = (0..tokens.len() as u32)
+            .filter(|&i| {
+                i == cfg.id_fin_turno
+                    || i == cfg.id_fin
+                    || std::str::from_utf8(&tokens[i as usize]).is_ok_and(|t| {
+                        !t.is_empty()
+                            && t.chars().all(|c| {
+                                let n = c as u32;
+                                n <= 0x24F || (0x2010..=0x2027).contains(&n) || n == 0x20AC
+                            })
+                    })
+            })
+            .collect();
         let hilos = std::thread::available_parallelism()
             .map_or(1, |n| n.get())
             .min(4);
@@ -300,12 +316,19 @@ impl Lenguaje {
             byte_a_id,
             hilos,
             rapido: tiene_ssse3(),
+            permitidos,
+            filtrar: true,
         })
     }
 
     /// `true` fuerza las cuentas en `f32` (más lentas, sin pérdida): para verificar.
     pub fn exacto(&mut self, si: bool) {
         self.rapido = !si && tiene_ssse3();
+    }
+
+    /// `true` calcula el puntaje de todos los tokens (para verificar contra la referencia).
+    pub fn completo(&mut self, si: bool) {
+        self.filtrar = !si;
     }
 
     fn entrada(&self, x: &[f32]) -> Option<Act> {
@@ -320,20 +343,22 @@ impl Lenguaje {
         }
     }
 
+    fn dot_fila(&self, fila: &[u8], x: &[f32], act: Option<&Act>) -> f32 {
+        match act {
+            #[cfg(target_arch = "x86_64")]
+            // Seguro: solo hay `act` rápido si `tiene_ssse3()` dio verdadero.
+            Some(a) if self.rapido => unsafe { dot_q8_ssse3(fila, a) },
+            Some(a) => dot_q8_comun(fila, a),
+            None => dot(fila, x),
+        }
+    }
+
     fn matvec(&self, m: &Mat, x: &[f32], act: Option<&Act>, y: &mut [f32]) {
         let datos = &self.datos[m.desde..m.desde + m.filas * m.cols];
         let trabajo = |r0: usize, salida: &mut [f32]| {
             for (i, o) in salida.iter_mut().enumerate() {
                 let r = r0 + i;
-                let fila = &datos[r * m.cols..(r + 1) * m.cols];
-                let suma = match act {
-                    #[cfg(target_arch = "x86_64")]
-                    // Seguro: solo hay `act` si `tiene_ssse3()` dio verdadero.
-                    Some(a) if self.rapido => unsafe { dot_q8_ssse3(fila, a) },
-                    Some(a) => dot_q8_comun(fila, a),
-                    None => dot(fila, x),
-                };
-                *o = m.escalas[r] * suma;
+                *o = m.escalas[r] * self.dot_fila(&datos[r * m.cols..(r + 1) * m.cols], x, act);
             }
         };
         if self.hilos > 1 && m.filas >= 512 {
@@ -347,6 +372,39 @@ impl Lenguaje {
         } else {
             trabajo(0, y);
         }
+    }
+
+    /// Puntaje solo de los tokens permitidos; el resto queda en menos infinito.
+    fn salida_filtrada(&self, m: &Mat, x: &[f32], act: Option<&Act>) -> Vec<f32> {
+        let datos = &self.datos[m.desde..m.desde + m.filas * m.cols];
+        let calcular = |ids: &[u32]| -> Vec<f32> {
+            ids.iter()
+                .map(|&r| {
+                    let r = r as usize;
+                    m.escalas[r] * self.dot_fila(&datos[r * m.cols..(r + 1) * m.cols], x, act)
+                })
+                .collect()
+        };
+        let mut y = vec![f32::NEG_INFINITY; m.filas];
+        let trozo = self.permitidos.len().div_ceil(self.hilos.max(1)).max(1);
+        let calcular = &calcular;
+        let partes: Vec<Vec<f32>> = std::thread::scope(|s| {
+            let hilos: Vec<_> = self
+                .permitidos
+                .chunks(trozo)
+                .map(|ids| s.spawn(move || calcular(ids)))
+                .collect();
+            hilos
+                .into_iter()
+                .map(|h| h.join().unwrap_or_default())
+                .collect()
+        });
+        for (ids, valores) in self.permitidos.chunks(trozo).zip(partes) {
+            for (id, v) in ids.iter().zip(valores) {
+                y[*id as usize] = v;
+            }
+        }
+        y
     }
 
     fn mat_vec(&self, m: &Mat, x: &[f32], act: Option<&Act>, sesgo: Option<&[f32]>) -> Vec<f32> {
@@ -452,7 +510,12 @@ impl Lenguaje {
         }
         let h = rms_norm(&x, &self.norm_final, c.eps);
         let m = self.salida.as_ref().unwrap_or(&self.embed);
-        Some(self.mat_vec(m, &h, self.entrada(&h).as_ref(), None))
+        let ah = self.entrada(&h);
+        if self.filtrar {
+            Some(self.salida_filtrada(m, &h, ah.as_ref()))
+        } else {
+            Some(self.mat_vec(m, &h, ah.as_ref(), None))
+        }
     }
 
     // ---------------------------------------------------------------- tokenizador
@@ -697,6 +760,7 @@ mod pruebas {
     #[test]
     fn el_camino_rapido_es_parecido() {
         let mut m = mini();
+        m.completo(true);
         let datos = esperado();
         let campo = |nombre: &str| {
             datos
@@ -762,6 +826,7 @@ mod pruebas {
     fn las_cuentas_coinciden_con_la_referencia() {
         let mut m = mini();
         m.exacto(true);
+        m.completo(true);
         let datos = esperado();
         let campo = |nombre: &str| {
             datos

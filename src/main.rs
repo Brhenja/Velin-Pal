@@ -24,6 +24,10 @@ use lenguaje::Lenguaje;
 use orden::{normalizar, Carpeta, Orden, Tipo};
 use wikipedia::Wikipedia;
 
+/// Puntaje mínimo de un artículo para contestar con él una pregunta que no era
+/// claramente de Wikipedia (los buenos pasan de 40; los casuales, de 10 a 20).
+const UMBRAL_WIKIPEDIA: f32 = 40.0;
+
 /// Por debajo de esta seguridad, o con poca ventaja sobre la segunda opción,
 /// pregunta en vez de proponer.
 const SEGURIDAD_MINIMA: f32 = 0.45;
@@ -77,6 +81,30 @@ fn main() -> ExitCode {
     }
 }
 
+/// Empieza con una palabra de pregunta y tiene al menos tres palabras.
+fn es_pregunta_factual(texto: &str) -> bool {
+    let n = normalizar(texto);
+    let p: Vec<&str> = n.split_whitespace().collect();
+    p.len() >= 3
+        && matches!(
+            p[0].trim_start_matches('¿'),
+            "que"
+                | "quien"
+                | "quienes"
+                | "cual"
+                | "cuales"
+                | "cuando"
+                | "donde"
+                | "como"
+                | "porque"
+                | "por"
+                | "cuanto"
+                | "cuantos"
+                | "cuantas"
+                | "para"
+        )
+}
+
 /// El comienzo de un texto, cortado en un punto si se puede.
 fn resumen_corto(texto: &str, maximo: usize) -> String {
     if texto.chars().count() <= maximo {
@@ -100,7 +128,9 @@ fn herramientas_lenguaje(a: &[String]) -> Option<ExitCode> {
     let modelo = match Lenguaje::abrir(Path::new(&a[1])) {
         Ok(mut m) => {
             // Para comparar con la referencia se usan las cuentas sin pérdida.
-            m.exacto(std::env::var_os("VELIN_EXACTO").is_some());
+            let exacto = std::env::var_os("VELIN_EXACTO").is_some();
+            m.exacto(exacto);
+            m.completo(exacto);
             m
         }
         Err(e) => {
@@ -229,7 +259,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "olvidar" if resto.parse::<usize>().is_ok() => {
                 return self.olvidar(resto.parse().ok());
             }
-            "wiki" | "wikipedia" if !resto.is_empty() => return self.saber(resto, false),
+            "wiki" | "wikipedia" if !resto.is_empty() => {
+                return self.saber(resto, false, 0.0).map(|_| ())
+            }
             "ia" | "charla" if !resto.is_empty() => {
                 return self.charlar(texto.trim().split_once(' ').map_or("", |p| p.1))
             }
@@ -765,12 +797,44 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 | Intencion::Nada
         );
         let hay_lenguaje = ruta_lenguaje().is_some();
+        let corta = texto.split_whitespace().count() <= 5;
+        // Una pregunta de las de «qué/por qué/cómo…» se prueba primero con Wikipedia;
+        // si no hay un artículo que calce bien, la contesta la charla.
+        let no_factual = matches!(
+            intencion,
+            Intencion::Estado
+                | Intencion::Saludo
+                | Intencion::Identidad
+                | Intencion::Gracias
+                | Intencion::Despedida
+                | Intencion::Queja
+                | Intencion::Animo
+                | Intencion::Hora
+                | Intencion::Fecha
+                | Intencion::Calculo
+                | Intencion::Capacidades
+                | Intencion::Chiste
+                | Intencion::Abrir
+                | Intencion::Buscar
+                | Intencion::Ordenar
+                | Intencion::Deshacer
+        );
+        if hay_lenguaje
+            && !no_factual
+            && es_pregunta_factual(texto)
+            && !(self.ultimo_saber
+                && corta
+                && !normalizar(texto).starts_with("que es ")
+                && !normalizar(texto).starts_with("quien es "))
+            && self.saber(texto, true, UMBRAL_WIKIPEDIA)?
+        {
+            return Ok(());
+        }
         if es_charla && hay_lenguaje {
             self.ultimo_saber = false;
             return self.charlar(texto);
         }
         // «¿y cuándo nació?» después de una respuesta de Wikipedia: sigue el tema.
-        let corta = texto.split_whitespace().count() <= 5;
         if hay_lenguaje && self.ultimo_saber && corta && intencion == Intencion::Saber {
             return self.charlar(texto);
         }
@@ -796,7 +860,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
         match intencion {
             Intencion::Capacidades => self.ayuda(),
-            Intencion::Saber => self.saber(texto, true),
+            Intencion::Saber => self.saber(texto, true, 0.0).map(|_| ()),
             Intencion::Calculo => self.decir(
                 "Esa cuenta no la pude resolver. Probá así: «cuánto es 12 por 7», \
                  «raíz cuadrada de 144», «el 20 % de 300», «2 elevado a 10».",
@@ -930,37 +994,63 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     /// Responde con la introducción del artículo de Wikipedia que mejor calza.
-    fn saber(&mut self, pregunta: &str, con_lenguaje: bool) -> io::Result<()> {
-        self.ultimo_saber = true;
+    /// Con `umbral` > 0 solo responde si el artículo calza bien; si no, devuelve
+    /// `false` sin decir nada (para probar con preguntas que quizá no son de Wikipedia).
+    fn saber(&mut self, pregunta: &str, con_lenguaje: bool, umbral: f32) -> io::Result<bool> {
+        let callado = umbral > 0.0;
         if self.wiki.is_none() {
             let Some(ruta) = ruta_wikipedia() else {
-                if con_lenguaje && ruta_lenguaje().is_some() {
-                    return self.charlar(pregunta);
+                if callado {
+                    return Ok(false);
                 }
-                return self.decir(&format!(
+                if con_lenguaje && ruta_lenguaje().is_some() {
+                    self.charlar(pregunta)?;
+                    return Ok(true);
+                }
+                self.decir(&format!(
                     "Para responder eso necesito el archivo wikipedia.bin (se baja una sola vez de \
                      https://github.com/Brhenja/Velin-Pal/releases). Ponelo en: {}",
                     plataforma::carpeta_datos().map_or("(carpeta de datos)".into(), |c| c.display().to_string())
-                ));
+                ))?;
+                return Ok(true);
             };
             match Wikipedia::abrir(&ruta) {
                 Ok(w) => self.wiki = Some(w),
-                Err(e) => return self.decir(&format!("No pude abrir {}: {e}", ruta.display())),
+                Err(e) => {
+                    if !callado {
+                        self.decir(&format!("No pude abrir {}: {e}", ruta.display()))?;
+                    }
+                    return Ok(!callado);
+                }
             }
         }
         let tema = wikipedia::tema(pregunta);
         let Some(wiki) = self.wiki.as_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         let inicio = Instant::now();
         let resultados = match wiki.buscar(&tema, 3, normalizar(pregunta).starts_with("quien")) {
             Ok(r) => r,
-            Err(e) => return self.decir(&format!("Se rompió la lectura de Wikipedia: {e}")),
+            Err(e) => {
+                if !callado {
+                    self.decir(&format!("Se rompió la lectura de Wikipedia: {e}"))?;
+                }
+                return Ok(!callado);
+            }
         };
         let ms = inicio.elapsed().as_secs_f64() * 1000.0;
-        let Some(primero) = resultados.first() else {
-            return self.decir(&format!("No encontré nada sobre «{tema}» en Wikipedia."));
+        if std::env::var_os("VELIN_DEBUG").is_some() {
+            for a in &resultados {
+                eprintln!("[wiki] {:.1} {}", a.puntaje, a.titulo);
+            }
+        }
+        let Some(primero) = resultados.first().filter(|a| a.puntaje >= umbral) else {
+            if !callado {
+                self.decir(&format!("No encontré nada sobre «{tema}» en Wikipedia."))?;
+            }
+            return Ok(!callado);
         };
+        self.ultimo_saber = true;
         let (titulo, intro) = (primero.titulo.clone(), primero.intro.clone());
         let otros: Vec<String> = resultados[1..].iter().map(|a| a.titulo.clone()).collect();
         if con_lenguaje && ruta_lenguaje().is_some() {
@@ -973,7 +1063,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             let sistema = self.sistema();
             if self.generar(&sistema, &consulta, 160)?.is_some() {
                 self.decir(&format!("(Fuente: Wikipedia, «{titulo}». Respuesta armada por el modelo: puede fallar.)"))?;
-                return Ok(());
+                return Ok(true);
             }
         }
         self.decir(&format!("Wikipedia · {titulo}"))?;
@@ -983,7 +1073,8 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
         self.decir(&format!(
             "(Buscado en {ms:.0} ms. Texto de Wikipedia, licencia CC BY-SA.)"
-        ))
+        ))?;
+        Ok(true)
     }
 
     fn ensenar(&mut self, texto: &str) -> io::Result<()> {

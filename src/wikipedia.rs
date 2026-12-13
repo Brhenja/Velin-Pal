@@ -37,6 +37,8 @@ pub struct Wikipedia {
 pub struct Articulo {
     pub titulo: String,
     pub intro: String,
+    /// Qué tan bien calza con lo preguntado (solo sirve para comparar).
+    pub puntaje: f32,
 }
 
 /// Quita la s o es final: «dinosaurios» encuentra «dinosaurio».
@@ -178,6 +180,7 @@ impl Wikipedia {
         Ok(Articulo {
             titulo: String::from_utf8_lossy(&titulo).into_owned(),
             intro: String::from_utf8_lossy(&intro).into_owned(),
+            puntaje: 0.0,
         })
     }
 
@@ -265,7 +268,7 @@ impl Wikipedia {
         // que uno con muchas palabras de más.
         let mut candidatos = Vec::new();
         for (p, doc) in orden {
-            let articulo = self.documento(doc)?;
+            let mut articulo = self.documento(doc)?;
             let sin_parentesis = articulo.titulo.split(" (").next().unwrap_or("");
             let mut titulo: Vec<String> = palabras(sin_parentesis)
                 .into_iter()
@@ -295,7 +298,8 @@ impl Wikipedia {
             } else {
                 1.0
             };
-            candidatos.push((p * factor * particular * de_persona, articulo));
+            articulo.puntaje = p * factor * particular * de_persona;
+            candidatos.push((articulo.puntaje, articulo));
         }
         candidatos.sort_by(|a, b| b.0.total_cmp(&a.0));
         Ok(candidatos.into_iter().take(cuantos).map(|c| c.1).collect())
@@ -330,6 +334,24 @@ pub fn tema(pregunta: &str) -> String {
         "que quiere decir ",
         "que significa ",
         "que paso en ",
+        "por que ocurre ",
+        "por que ocurren ",
+        "por que pasa ",
+        "por que sucede ",
+        "porque ocurre ",
+        "porque ocurren ",
+        "porque pasa ",
+        "porque sucede ",
+        "como funciona ",
+        "como funcionan ",
+        "como se forma ",
+        "como se forman ",
+        "como se produce ",
+        "como se produce ",
+        "para que sirve ",
+        "para que sirven ",
+        "cuanto mide ",
+        "cuanto pesa ",
         "que son ",
         "que es ",
         "quienes fueron ",
@@ -380,6 +402,8 @@ mod pruebas {
 
     #[test]
     fn saca_el_tema() {
+        assert_eq!(tema("¿Por qué ocurre la lluvia?"), "lluvia");
+        assert_eq!(tema("como funciona un volcan"), "volcan");
         assert_eq!(tema("¿Qué es una red neuronal?"), "red neuronal");
         assert_eq!(tema("quién fue San Martín"), "san martin");
         assert_eq!(tema("cuál es la capital de Francia?"), "francia");

@@ -56,3 +56,10 @@ Dos archivos aparte, que se bajan una vez desde **Releases** y se ponen en la ca
 
 Sin esos archivos todo sigue funcionando como antes. El modelo solo genera texto: no ejecuta nada.
 Además: `olvidar N`, «1 paint» al enseñar, «quiero escribir» abre el bloc de notas.
+
+## v0.7.2
+
+- Las preguntas factuales («qué/por qué/cómo…») se prueban primero con Wikipedia; solo se usa el artículo si su puntaje pasa de 40 (medido sobre datos reales: buenos ≥ 47, basura ≤ 32). Si no, contesta la charla.
+- Más fórmulas de tema: «por qué ocurre…», «cómo funciona…», «para qué sirve…».
+- El modelo calcula solo los tokens de texto válido en español (menos cuentas por token; ganancia estimada ~20 %, sin medir).
+- Límite conocido: el modelo de 0.5B puede inventar o darle la razón a una afirmación falsa.
