@@ -554,8 +554,7 @@ impl Lenguaje {
 
     // ---------------------------------------------------------------- charla
 
-    /// Responde una pregunta con el formato de charla de Qwen. `salida`
-    /// recibe el texto a medida que sale. Devuelve el texto completo.
+    /// Una sola pregunta, sin recordar nada antes ni después.
     pub fn responder(
         &self,
         sistema: &str,
@@ -564,30 +563,47 @@ impl Lenguaje {
         penalizacion: f32,
         salida: &mut dyn FnMut(&str),
     ) -> io::Result<String> {
-        let c = &self.cfg;
-        let mut prompt = vec![c.id_inicio];
-        prompt.extend(self.codificar(&format!("system\n{sistema}")));
-        prompt.push(c.id_fin_turno);
-        prompt.extend(self.codificar("\n"));
-        prompt.push(c.id_inicio);
-        prompt.extend(self.codificar(&format!("user\n{pregunta}")));
-        prompt.push(c.id_fin_turno);
-        prompt.extend(self.codificar("\n"));
-        prompt.push(c.id_inicio);
-        prompt.extend(self.codificar("assistant\n"));
-        let tope = c.max_pos.min(2048);
-        if prompt.len() + 8 > tope {
-            return Err(io::Error::other("la pregunta es demasiado larga"));
-        }
         let mut s = self.nueva_sesion();
+        self.turno(&mut s, sistema, pregunta, max_nuevos, penalizacion, salida)
+    }
+
+    /// Un turno de una charla que sigue: lo anterior queda en la sesión y no se
+    /// vuelve a procesar. `salida` recibe el texto a medida que sale.
+    pub fn turno(
+        &self,
+        s: &mut Sesion,
+        sistema: &str,
+        usuario: &str,
+        max_nuevos: usize,
+        penalizacion: f32,
+        salida: &mut dyn FnMut(&str),
+    ) -> io::Result<String> {
+        let c = &self.cfg;
+        let mut entrada = Vec::new();
+        if s.pos == 0 {
+            entrada.push(c.id_inicio);
+            entrada.extend(self.codificar(&format!("system\n{sistema}")));
+            entrada.push(c.id_fin_turno);
+            entrada.extend(self.codificar("\n"));
+        }
+        entrada.push(c.id_inicio);
+        entrada.extend(self.codificar(&format!("user\n{usuario}")));
+        entrada.push(c.id_fin_turno);
+        entrada.extend(self.codificar("\n"));
+        entrada.push(c.id_inicio);
+        entrada.extend(self.codificar("assistant\n"));
+        let tope = c.max_pos.min(2048);
+        if s.pos + entrada.len() + 8 > tope {
+            return Err(io::Error::other("la charla ya es demasiado larga"));
+        }
         let mut logits = None;
-        for (i, t) in prompt.iter().enumerate() {
-            logits = self.paso(&mut s, *t, i + 1 == prompt.len());
+        for (i, t) in entrada.iter().enumerate() {
+            logits = self.paso(s, *t, i + 1 == entrada.len());
         }
         let mut texto = String::new();
         let mut pendiente: Vec<u8> = Vec::new();
         let mut dichos: Vec<u32> = Vec::new();
-        for _ in 0..max_nuevos.min(tope - prompt.len()) {
+        for _ in 0..max_nuevos.min(tope - s.pos - 2) {
             let Some(mut l) = logits.take() else { break };
             // Penaliza lo recién dicho para que no se repita en bucle.
             if penalizacion != 1.0 {
@@ -620,7 +636,12 @@ impl Lenguaje {
                 texto.push_str(&trozo);
                 pendiente.drain(..validos);
             }
-            logits = self.paso(&mut s, siguiente, true);
+            logits = self.paso(s, siguiente, true);
+        }
+        // Se cierra el turno para que la próxima pregunta siga de acá.
+        self.paso(s, c.id_fin_turno, false);
+        for t in self.codificar("\n") {
+            self.paso(s, t, false);
         }
         Ok(texto)
     }
@@ -793,6 +814,19 @@ mod pruebas {
         assert!(m
             .responder("x", &"a".repeat(5000), 5, 1.1, &mut |_| {})
             .is_err());
+    }
+
+    #[test]
+    fn la_charla_sigue_entre_turnos() {
+        let m = mini();
+        let mut s = m.nueva_sesion();
+        m.turno(&mut s, "x", "hola", 3, 1.1, &mut |_| {}).unwrap();
+        let tras_uno = s.pos;
+        assert!(tras_uno > 8);
+        m.turno(&mut s, "x", "chau", 3, 1.1, &mut |_| {}).unwrap();
+        // El segundo turno no repite el sistema: suma menos que el primero.
+        assert!(s.pos - tras_uno < tras_uno + 3);
+        assert!(s.pos > tras_uno);
     }
 
     #[test]

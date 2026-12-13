@@ -56,6 +56,8 @@ fn main() -> ExitCode {
         ultima_orden: None,
         wiki: None,
         lenguaje: None,
+        sesion: None,
+        ultimo_saber: false,
     };
 
     let resultado = if pal.conversando {
@@ -163,6 +165,10 @@ struct Pal<E: BufRead, S: Write> {
     wiki: Option<Wikipedia>,
     /// El modelo de lenguaje, si está `lenguaje.bin`; se carga la primera vez.
     lenguaje: Option<Lenguaje>,
+    /// La charla en curso con el modelo (lo que ya leyó no se repite).
+    sesion: Option<lenguaje::Sesion>,
+    /// La última respuesta vino de Wikipedia: las preguntas cortas siguen ese tema.
+    ultimo_saber: bool,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -343,6 +349,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn ejecutar(&mut self, orden: Orden) -> io::Result<()> {
+        self.ultimo_saber = false;
         if matches!(
             orden,
             Orden::Ordenar(_)
@@ -744,6 +751,35 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     fn adivinar(&mut self, texto: &str) -> io::Result<()> {
         let opciones = self.cerebro.pensar(texto);
         let (intencion, seguridad) = opciones[0];
+        // Con modelo de lenguaje, todo lo que es charla lo contesta él.
+        let es_charla = matches!(
+            intencion,
+            Intencion::Saludo
+                | Intencion::Estado
+                | Intencion::Gracias
+                | Intencion::Despedida
+                | Intencion::Identidad
+                | Intencion::Queja
+                | Intencion::Internet
+                | Intencion::Animo
+                | Intencion::Nada
+        );
+        let hay_lenguaje = ruta_lenguaje().is_some();
+        if es_charla && hay_lenguaje {
+            self.ultimo_saber = false;
+            return self.charlar(texto);
+        }
+        // «¿y cuándo nació?» después de una respuesta de Wikipedia: sigue el tema.
+        let corta = texto.split_whitespace().count() <= 5;
+        if hay_lenguaje && self.ultimo_saber && corta && intencion == Intencion::Saber {
+            return self.charlar(texto);
+        }
+        // Si no se entiende y hay con quién hablar, se habla en vez de preguntar.
+        let dudosa = seguridad < SEGURIDAD_MINIMA
+            || seguridad - opciones.get(1).map_or(0.0, |o| o.1) < VENTAJA_MINIMA;
+        if hay_lenguaje && dudosa {
+            return self.charlar(texto);
+        }
         let ventaja = seguridad - opciones.get(1).map_or(0.0, |o| o.1);
         if seguridad < SEGURIDAD_MINIMA || ventaja < VENTAJA_MINIMA {
             return self.ensenar(texto);
@@ -835,9 +871,16 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         let Some(modelo) = self.lenguaje.as_ref() else {
             return Ok(None);
         };
+        // Si la charla ya es muy larga, se empieza de nuevo.
+        if self.sesion.as_ref().is_none_or(|s| s.pos > 1400) {
+            self.sesion = Some(modelo.nueva_sesion());
+        }
+        let Some(sesion) = self.sesion.as_mut() else {
+            return Ok(None);
+        };
         let salida = &mut self.salida;
         let inicio = Instant::now();
-        let resultado = modelo.responder(sistema, pregunta, max, 1.1, &mut |t| {
+        let resultado = modelo.turno(sesion, sistema, pregunta, max, 1.1, &mut |t| {
             let _ = write!(salida, "{t}");
             let _ = salida.flush();
         });
@@ -859,6 +902,20 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
+    /// Cómo se presenta y se comporta el modelo en toda la charla.
+    fn sistema(&self) -> String {
+        let con = charla::nombre().map_or(String::new(), |n| {
+            format!(" Con quien hablás se llama {n}.")
+        });
+        format!(
+            "Sos Velin Pal, un asistente de escritorio que corre sin internet en la computadora \
+             de quien te habla.{con} Hablás en español rioplatense, de forma amable y breve \
+             (máximo tres oraciones). No inventes datos: si no sabés algo, decilo. Cuando te pasen \
+             un texto de Wikipedia, respondé usando solo ese texto. En este modo no podés abrir \
+             ni modificar nada."
+        )
+    }
+
     /// Conversación libre con el modelo de lenguaje.
     fn charlar(&mut self, texto: &str) -> io::Result<()> {
         if ruta_lenguaje().is_none() {
@@ -867,23 +924,19 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                  (se baja una sola vez de https://github.com/Brhenja/Velin-Pal/releases).",
             );
         }
-        let con = charla::nombre().map_or(String::new(), |n| {
-            format!(" Con quien hablás se llama {n}.")
-        });
-        let sistema = format!(
-            "Sos Velin Pal, un asistente de escritorio que corre sin internet en la computadora \
-             de quien te habla.{con} Hablás en español rioplatense, de forma amable y breve \
-             (máximo tres oraciones). No inventes datos: si no sabés algo, decilo. En este modo \
-             no podés abrir ni modificar nada."
-        );
+        let sistema = self.sistema();
         self.generar(&sistema, texto, 120)?;
         Ok(())
     }
 
     /// Responde con la introducción del artículo de Wikipedia que mejor calza.
     fn saber(&mut self, pregunta: &str, con_lenguaje: bool) -> io::Result<()> {
+        self.ultimo_saber = true;
         if self.wiki.is_none() {
             let Some(ruta) = ruta_wikipedia() else {
+                if con_lenguaje && ruta_lenguaje().is_some() {
+                    return self.charlar(pregunta);
+                }
                 return self.decir(&format!(
                     "Para responder eso necesito el archivo wikipedia.bin (se baja una sola vez de \
                      https://github.com/Brhenja/Velin-Pal/releases). Ponelo en: {}",
@@ -911,12 +964,14 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         let (titulo, intro) = (primero.titulo.clone(), primero.intro.clone());
         let otros: Vec<String> = resultados[1..].iter().map(|a| a.titulo.clone()).collect();
         if con_lenguaje && ruta_lenguaje().is_some() {
-            let sistema = "Respondé en español, en dos oraciones, usando solo el texto dado. \
-                Si no alcanza, decilo.";
-            // Menos texto es menos espera: se manda solo el comienzo.
             let breve = resumen_corto(&intro, 380);
-            let consulta = format!("Texto («{titulo}»): {breve}\nPregunta: {}", pregunta.trim());
-            if self.generar(sistema, &consulta, 160)?.is_some() {
+            let consulta = format!(
+                "Respondé usando solo este texto de Wikipedia («{titulo}»), en dos oraciones; \
+                 si no alcanza, decilo.\nTexto: {breve}\nPregunta: {}",
+                pregunta.trim()
+            );
+            let sistema = self.sistema();
+            if self.generar(&sistema, &consulta, 160)?.is_some() {
                 self.decir(&format!("(Fuente: Wikipedia, «{titulo}». Respuesta armada por el modelo: puede fallar.)"))?;
                 return Ok(());
             }
