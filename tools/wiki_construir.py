@@ -38,6 +38,9 @@ para pero por porque que se sea segun ser si sin sobre su sus tambien tan tanto 
 uno unos y ya the of and""".split())
 
 
+AVISOS = ("redirig", "véase", "Para otras acepciones", "Para otros usos", "desambiguación")
+
+
 def plano(texto):
     """Minúsculas y sin acentos (la ñ se conserva)."""
     t = texto.lower().replace("ñ", "\x00")
@@ -98,6 +101,9 @@ def introduccion(texto, maximo=600):
         p = limpiar(p)
         # Restos de plantillas, listas y títulos no son una introducción.
         if len(p) < 40 or "{{" in p or "}}" in p or p[0] in "|=*#:;!":
+            continue
+        # Avisos del comienzo («X redirige aquí. Para otras acepciones, véase…»).
+        if len(p) < 300 and any(m in p for m in AVISOS):
             continue
         partes.append(p)
     if not partes:

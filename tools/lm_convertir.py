@@ -2,7 +2,9 @@
 """Convierte Qwen2.5-Instruct (safetensors de Hugging Face) al formato
 `lenguaje.bin` de Velin Pal. Corre en el CI.
 
-Uso: lm_convertir.py carpeta_del_modelo salida.bin
+Uso: lm_convertir.py carpeta_del_modelo salida.bin [q4]
+  con q4 las matrices de las capas van en 4 bits (VPL2): pesa casi la mitad y lee
+  menos memoria por palabra, a cambio de algo de precisión.
 La carpeta debe tener config.json, tokenizer.json y model.safetensors."""
 import json
 import os
@@ -12,7 +14,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from lm_formato import Escritor, byte_a_unicode, cuantizar  # noqa: E402
+from lm_formato import Escritor, byte_a_unicode, cuantizar, cuantizar_q4  # noqa: E402
 
 
 class Safetensors:
@@ -44,6 +46,7 @@ class Safetensors:
 
 def main():
     carpeta, salida = sys.argv[1], sys.argv[2]
+    q4 = len(sys.argv) > 3 and sys.argv[3] == "q4"
     cfg_hf = json.load(open(carpeta + "/config.json"))
     tok = json.load(open(carpeta + "/tokenizer.json"))
     st = Safetensors(carpeta + "/model.safetensors")
@@ -81,13 +84,15 @@ def main():
     print(f"{n_tokens} tokens, {len(merges)} uniones", file=sys.stderr)
 
     w = Escritor(salida)
-    w.cabecera(cfg, tokens, merges, byte_id)
+    w.cabecera(cfg, tokens, merges, byte_id, magia=b"VPL2" if q4 else b"VPL1")
 
-    def mat(nombre):
-        e, q = cuantizar(st.tensor(nombre))
-        w.matriz(e, q)
+    def mat(nombre, de_capa=True):
+        if q4 and de_capa:
+            w.matriz4(*cuantizar_q4(st.tensor(nombre)))
+        else:
+            w.matriz(*cuantizar(st.tensor(nombre)))
 
-    mat("model.embed_tokens.weight")
+    mat("model.embed_tokens.weight", de_capa=False)
     for i in range(cfg["capas"]):
         p = f"model.layers.{i}."
         w.vector(st.tensor(p + "input_layernorm.weight"))
@@ -102,7 +107,7 @@ def main():
             print("capa", i, file=sys.stderr)
     w.vector(st.tensor("model.norm.weight"))
     if not cfg["atado"]:
-        mat("lm_head.weight")
+        mat("lm_head.weight", de_capa=False)
     w.cerrar()
     print("listo", os.path.getsize(salida) / 1e6, "MB", file=sys.stderr)
 

@@ -1,7 +1,8 @@
 name: Modelo de lenguaje
 
 # Baja Qwen2.5-0.5B-Instruct (licencia Apache 2.0), lo convierte al formato de
-# Velin Pal, lo compara con la implementación de referencia y lo publica.
+# Velin Pal, lo compara con la implementación de referencia y lo publica (también
+# una versión de 4 bits, más liviana, comparada contra la de 8).
 on:
   workflow_dispatch:
   push:
@@ -35,6 +36,11 @@ jobs:
         env:
           VELIN_EXACTO: "1"
         run: python3 tools/lm_comparar.py modelo target/release/velin-pal lenguaje.bin
+      - name: Versión de 4 bits (convertir y comparar con la de 8)
+        run: |
+          python3 tools/lm_convertir.py modelo lenguaje-q4.bin q4
+          ls -l lenguaje.bin lenguaje-q4.bin
+          python3 tools/lm_q4_comparar.py target/release/velin-pal lenguaje.bin lenguaje-q4.bin
       - name: Velocidad en este equipo
         run: |
           mkdir -p datos/velin-pal && cp lenguaje.bin datos/velin-pal/
@@ -47,4 +53,4 @@ jobs:
           gh release view datos-lenguaje >/dev/null 2>&1 || gh release create datos-lenguaje \
             --target "$GITHUB_SHA" --title "Modelo de lenguaje" \
             --notes "lenguaje.bin: Qwen2.5-0.5B-Instruct (Alibaba Cloud, Apache 2.0) convertido a enteros de 8 bits para el motor de Velin Pal."
-          gh release upload datos-lenguaje lenguaje.bin --clobber
+          gh release upload datos-lenguaje lenguaje.bin lenguaje-q4.bin --clobber

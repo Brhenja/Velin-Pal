@@ -32,7 +32,17 @@ pub struct Wikipedia {
     o_post: u64,
     terminos: Vec<(u32, u32, u32)>,
     titulos: Vec<(u64, u32)>,
+    pesos: [f32; N_PESOS],
 }
+
+/// Cuántos números regulan el orden de los resultados.
+pub const N_PESOS: usize = 9;
+
+/// Los valores con los que se ordenan los resultados (ver `buscar`): bonus de
+/// título, título exacto, título sin paréntesis, potencia de la cobertura, peso y
+/// potencia de la importancia, título exacto entre los mejores, artículos con
+/// aclaración, artículos de personas ante un «quién».
+pub const PESOS_BASE: [f32; N_PESOS] = [2.0, 100.0, 4.0, 2.0, 3.0, 6.0, 1.2, 0.75, 1.8];
 
 pub struct Articulo {
     pub titulo: String,
@@ -155,7 +165,12 @@ impl Wikipedia {
             o_post,
             terminos,
             titulos,
+            pesos: PESOS_BASE,
         })
+    }
+
+    pub fn con_pesos(&mut self, p: [f32; N_PESOS]) {
+        self.pesos = p;
     }
 
     pub fn cantidad(&self) -> usize {
@@ -179,7 +194,7 @@ impl Wikipedia {
         self.archivo.read_exact(&mut intro)?;
         Ok(Articulo {
             titulo: String::from_utf8_lossy(&titulo).into_owned(),
-            intro: String::from_utf8_lossy(&intro).into_owned(),
+            intro: quitar_aviso(&String::from_utf8_lossy(&intro)),
             puntaje: 0.0,
         })
     }
@@ -214,6 +229,7 @@ impl Wikipedia {
         if utiles.is_empty() || self.docs == 0 {
             return Ok(Vec::new());
         }
+        let w = self.pesos;
         let mut puntaje: HashMap<u32, (f32, usize)> = HashMap::new();
         for p in &utiles {
             let h = fnv32(p);
@@ -225,7 +241,7 @@ impl Wikipedia {
             for e in self.postings(desde, cantidad)? {
                 let (doc, en_titulo) = (e >> 1, e & 1);
                 let x = puntaje.entry(doc).or_insert((0.0, 0));
-                x.0 += idf * (1.0 + 2.0 * en_titulo as f32);
+                x.0 += idf * (1.0 + w[0] * en_titulo as f32);
                 x.1 += 1;
             }
         }
@@ -235,7 +251,7 @@ impl Wikipedia {
         let k = fnv64(&clave);
         let primero = self.titulos.partition_point(|t| t.0 < k);
         if let Some(t) = self.titulos.get(primero).filter(|t| t.0 == k) {
-            puntaje.entry(t.1).or_insert((0.0, 0)).0 += 100.0;
+            puntaje.entry(t.1).or_insert((0.0, 0)).0 += w[1];
         }
         let k = fnv64(&format!("~{clave}"));
         let primero = self.titulos.partition_point(|t| t.0 < k);
@@ -246,7 +262,7 @@ impl Wikipedia {
             .map(|t| t.1)
             .collect();
         for doc in base {
-            puntaje.entry(doc).or_insert((0.0, 0)).0 += 4.0;
+            puntaje.entry(doc).or_insert((0.0, 0)).0 += w[2];
         }
 
         let n = utiles.len() as f32;
@@ -257,8 +273,8 @@ impl Wikipedia {
                 let cobertura = (coincide as f32 / n).min(1.0);
                 // Los documentos van de más a menos importantes.
                 let rango = 1.0 - doc as f32 / total;
-                let importancia = 1.0 + 3.0 * rango.powi(6);
-                (p * cobertura * cobertura * importancia, doc)
+                let importancia = 1.0 + w[4] * rango.powf(w[5]);
+                (p * cobertura.powf(w[3]) * importancia, doc)
             })
             .collect();
         orden.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -282,19 +298,19 @@ impl Wikipedia {
                 .filter(|w| utiles.contains(&w.as_str()))
                 .count() as f32;
             let factor = if titulo.iter().map(String::as_str).eq(utiles.iter().copied()) {
-                1.2
+                w[6]
             } else {
                 0.7 + 0.3 * comunes / titulo.len().max(1) as f32
             };
             // Los artículos con aclaración entre paréntesis son casos particulares.
             let particular = if articulo.titulo.contains(" (") {
-                0.75
+                w[7]
             } else {
                 1.0
             };
             // Ante un «quién», valen más los artículos que describen a una persona.
             let de_persona = if persona && parece_persona(&articulo.intro) {
-                1.8
+                w[8]
             } else {
                 1.0
             };
@@ -304,6 +320,23 @@ impl Wikipedia {
         candidatos.sort_by(|a, b| b.0.total_cmp(&a.0));
         Ok(candidatos.into_iter().take(cuantos).map(|c| c.1).collect())
     }
+}
+
+/// Saca del comienzo los avisos de redirección («X redirige aquí. Para otras
+/// acepciones, véase…»), que no son parte de la definición.
+fn quitar_aviso(t: &str) -> String {
+    const MARCAS: &[&str] = &["redirig", "véase", "vease", "desambiguación", "Para otr"];
+    let mut resto = t;
+    for _ in 0..3 {
+        let Some(fin) = resto.find(". ") else { break };
+        let frase = &resto[..fin];
+        if frase.chars().count() < 300 && MARCAS.iter().any(|m| frase.contains(m)) {
+            resto = resto[fin + 2..].trim_start();
+        } else {
+            break;
+        }
+    }
+    resto.to_string()
 }
 
 /// Una introducción que arranca con fechas de vida y dice «fue un/una»…
@@ -387,7 +420,12 @@ pub fn tema(pregunta: &str) -> String {
     {
         p.remove(0);
     }
-    p.join(" ")
+    let t = p.join(" ");
+    // Palabras sueltas muy comunes cuyo artículo se llama distinto.
+    match t.as_str() {
+        "humano" | "humanos" | "ser humano" | "seres humanos" => "homo sapiens".to_string(),
+        _ => t,
+    }
 }
 
 #[cfg(test)]
@@ -409,6 +447,13 @@ mod pruebas {
         assert_eq!(tema("cuál es la capital de Francia?"), "francia");
         assert_eq!(tema("wiki fotosíntesis"), "fotosintesis");
         assert_eq!(tema("contame sobre los andes"), "andes");
+    }
+
+    #[test]
+    fn saca_los_avisos_de_redireccion() {
+        let t = "«Humano» redirige aquí. Para otras acepciones, véase Humano (desambiguación). El Homo sapiens es una especie.";
+        assert_eq!(quitar_aviso(t), "El Homo sapiens es una especie.");
+        assert_eq!(quitar_aviso("La lluvia es agua."), "La lluvia es agua.");
     }
 
     #[test]

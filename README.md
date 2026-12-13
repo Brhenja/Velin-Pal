@@ -63,3 +63,23 @@ Además: `olvidar N`, «1 paint» al enseñar, «quiero escribir» abre el bloc 
 - Más fórmulas de tema: «por qué ocurre…», «cómo funciona…», «para qué sirve…».
 - El modelo calcula solo los tokens de texto válido en español (menos cuentas por token; ganancia estimada ~20 %, sin medir).
 - Límite conocido: el modelo de 0.5B puede inventar o darle la razón a una afirmación falsa.
+
+## v0.8.0
+
+**Velocidad** (cada punto medido en un servidor, no en un Celeron; las comparaciones son del mismo equipo)
+- El modelo procesa el texto de entrada en bloques de 32 tokens (lee los pesos una vez por bloque).
+- Hilos que se crean una sola vez, en vez de uno por cuenta.
+- El archivo del modelo se mapea en memoria (`VELIN_SIN_MMAP=1` lo desactiva).
+- El estado del texto fijo del comienzo se guarda en `cache/prefijo.kv` y se carga en la próxima corrida.
+- Contexto de Wikipedia más corto (320 caracteres).
+- Opción de 4 bits (`lenguaje-q4.bin`, 364 MB en vez de 499 MB; `VELIN_Q4=1` para preferirlo). En el servidor no fue más rápida y una respuesta salió peor, por eso no es la predeterminada. Falta probarla en el Celeron.
+
+**Inteligencia**
+- Wikipedia primero para preguntas de hechos; si el artículo se llama justo como lo pedido, se responde con su texto (sin modelo, sin inventar).
+- Los seguimientos («¿y cuánto mide?») se responden con el texto del artículo a la vista.
+- Lo que afirmás con años o cifras se contrasta con el artículo: coincide, no coincide, o «no lo puedo confirmar» (no se da por cierto).
+- Reglas de identidad («¿sos un humano?»).
+- Grafo de hechos tuyos (`hechos.txt`): «mi hermano se llama Juan», «vivo en Rosario», «¿cómo se llama mi hermano?», «¿qué sabés de mí?».
+- Planes de varios pasos: «abrí descargas y después escritorio». Solo se arman si cada pedazo es una orden conocida.
+- `velin-pal sintonizar wikipedia.bin tools/pruebas_wiki.txt`: búsqueda evolutiva de los pesos del ranking. Con 40 preguntas subió el entrenamiento de 0.81 a 0.90 y la validación quedó igual en 0.90, así que no se adoptaron los pesos nuevos.
+- El resumen de los artículos ya no empieza con avisos de redirección (requiere regenerar `wikipedia.bin`).

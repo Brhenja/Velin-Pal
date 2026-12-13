@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import regex
 
-from lm_formato import Escritor, byte_a_unicode, cuantizar, desquantizar
+from lm_formato import Escritor, byte_a_unicode, cuantizar, cuantizar_q4, desquantizar
 
 PATRON = (r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+")
 
@@ -118,9 +118,12 @@ def main():
     H, I, nh, nkv, hd = cfg["hidden"], cfg["inter"], cfg["cabezas"], cfg["cabezas_kv"], cfg["largo_cabeza"]
 
     def mat(f, c, esc=0.3):
-        e, q = cuantizar(rng.normal(0, esc, (f, c)))
+        F = rng.normal(0, esc, (f, c))
+        e, q = cuantizar(F)
+        ops.append(("m", F))
         return e, q
 
+    ops = []  # lo escrito, para repetirlo en 4 bits
     w = Escritor(carpeta + "/lm_mini.bin")
     w.cabecera(cfg, tokens, merges, [vocab[b2u[b]] for b in range(256)])
     P = {"capas": []}
@@ -131,17 +134,20 @@ def main():
         L = {}
         L["na"] = rng.normal(1, 0.1, H).astype(np.float32)
         w.vector(L["na"])
+        ops.append(("v", L["na"]))
         for nombre, f in (("q", nh * hd), ("k", nkv * hd), ("v", nkv * hd)):
             e, q = mat(f, H)
             w.matriz(e, q)
             L["w" + nombre] = desquantizar(e, q)
             L["b" + nombre] = rng.normal(0, 0.1, f).astype(np.float32)
             w.vector(L["b" + nombre])
+            ops.append(("v", L["b" + nombre]))
         e, q = mat(H, nh * hd)
         w.matriz(e, q)
         L["wo"] = desquantizar(e, q)
         L["nf"] = rng.normal(1, 0.1, H).astype(np.float32)
         w.vector(L["nf"])
+        ops.append(("v", L["nf"]))
         for nombre, f, c in (("gate", I, H), ("up", I, H), ("down", H, I)):
             e, q = mat(f, c)
             w.matriz(e, q)
@@ -149,7 +155,22 @@ def main():
         P["capas"].append(L)
     P["nfinal"] = rng.normal(1, 0.1, H).astype(np.float32)
     w.vector(P["nfinal"])
+    ops.append(("v", P["nfinal"]))
     w.cerrar()
+
+    # El mismo modelo con las capas en 4 bits (VPL2).
+    w4 = Escritor(carpeta + "/lm_mini_q4.bin")
+    w4.cabecera(cfg, tokens, merges, [vocab[b2u[b]] for b in range(256)], magia=b"VPL2")
+    primero = True
+    for tipo, x in ops:
+        if tipo == "v":
+            w4.vector(x)
+        elif primero:
+            w4.matriz(*cuantizar(x))
+            primero = False
+        else:
+            w4.matriz4(*cuantizar_q4(x))
+    w4.cerrar()
 
     textos = ["hola, ¿cómo estás? Hay 12 días.", "La capital de España es Madrid.\n\nOtra línea  con  espacios ", "it's the 3rd áéíóú ñ 😀 x=5;"]
     codif = [codificar(t, vocab, merges, b2u) for t in textos]

@@ -7,11 +7,15 @@ mod calculo;
 mod cerebro;
 mod charla;
 mod corrector;
+mod hechos;
 mod lenguaje;
 mod modelo;
 mod orden;
 mod ordenar;
+mod plan;
 mod plataforma;
+mod sintonia;
+mod verdad;
 mod wikipedia;
 
 use std::io::{self, BufRead, Write};
@@ -45,6 +49,9 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    if let Some(codigo) = sintonia::correr(&argumentos) {
+        return codigo;
+    }
     if let Some(codigo) = herramientas_lenguaje(&argumentos) {
         return codigo;
     }
@@ -62,6 +69,7 @@ fn main() -> ExitCode {
         lenguaje: None,
         sesion: None,
         ultimo_saber: false,
+        ultimo_articulo: None,
     };
 
     let resultado = if pal.conversando {
@@ -154,13 +162,21 @@ fn herramientas_lenguaje(a: &[String]) -> Option<ExitCode> {
 
 /// `lenguaje.bin` en la carpeta de datos o al lado del programa.
 fn ruta_lenguaje() -> Option<PathBuf> {
-    let al_lado = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|c| c.join("lenguaje.bin")));
-    [archivo_datos("lenguaje.bin"), al_lado]
-        .into_iter()
-        .flatten()
-        .find(|r| r.is_file())
+    // `lenguaje-q4.bin` (4 bits) pesa casi la mitad y lee menos memoria; se usa si es
+    // el único, o si se pide con la variable VELIN_Q4=1.
+    let nombres: [&str; 2] = if std::env::var_os("VELIN_Q4").is_some() {
+        ["lenguaje-q4.bin", "lenguaje.bin"]
+    } else {
+        ["lenguaje.bin", "lenguaje-q4.bin"]
+    };
+    let exe = std::env::current_exe().ok();
+    nombres.iter().find_map(|n| {
+        let al_lado = exe.as_ref().and_then(|e| e.parent().map(|c| c.join(n)));
+        [archivo_datos(n), al_lado]
+            .into_iter()
+            .flatten()
+            .find(|r| r.is_file())
+    })
 }
 
 /// `wikipedia.bin` en la carpeta de datos o al lado del programa.
@@ -199,6 +215,8 @@ struct Pal<E: BufRead, S: Write> {
     sesion: Option<lenguaje::Sesion>,
     /// La última respuesta vino de Wikipedia: las preguntas cortas siguen ese tema.
     ultimo_saber: bool,
+    /// Título y comienzo del último artículo de Wikipedia con el que se respondió.
+    ultimo_articulo: Option<(String, String)>,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -279,6 +297,16 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         if self.presentarse(texto, &normal)? {
             return Ok(());
         }
+        if let Some(r) = hechos::responder(texto.trim(), &normal) {
+            return self.decir(&r);
+        }
+        if let Some(r) = verdad::identidad(&normal) {
+            self.ultimo_saber = false;
+            return self.decir(r);
+        }
+        if let Some(pasos) = plan::armar(&normal) {
+            return self.plan(pasos);
+        }
         if let Some(orden) = self.seguimiento(&normal) {
             return self.ejecutar(orden);
         }
@@ -297,6 +325,19 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             }
             orden => self.ejecutar(orden),
         }
+    }
+
+    /// Un pedido de varios pasos: se muestra el plan y se hace en orden.
+    fn plan(&mut self, pasos: Vec<(String, Orden)>) -> io::Result<()> {
+        self.decir(&format!("Entendí {} pasos:", pasos.len()))?;
+        for (i, (texto, _)) in pasos.iter().enumerate() {
+            self.decir(&format!("  {}. {texto}", i + 1))?;
+        }
+        for (i, (_, orden)) in pasos.into_iter().enumerate() {
+            self.decir(&format!("Paso {}:", i + 1))?;
+            self.ejecutar(orden)?;
+        }
+        Ok(())
     }
 
     /// «de nuevo», «y el escritorio?»: se apoya en lo último que se hizo.
@@ -781,6 +822,33 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
     /// Las reglas no alcanzaron: opina la red neuronal.
     fn adivinar(&mut self, texto: &str) -> io::Result<()> {
+        // Si quien habla afirma algo con fechas o cifras sobre el tema de recién, se
+        // contrasta con el artículo en vez de dar la razón.
+        if self.ultimo_saber {
+            if let Some((titulo, intro)) = &self.ultimo_articulo {
+                match verdad::contrasta(texto, intro) {
+                    Some(verdad::Veredicto::Coincide) => {
+                        let m =
+                            format!("Sí, eso coincide con lo que dice Wikipedia sobre «{titulo}».");
+                        return self.decir(&m);
+                    }
+                    Some(verdad::Veredicto::NoCoincide) => {
+                        let m = format!(
+                            "No, eso no coincide con Wikipedia. Sobre «{titulo}» dice: {}",
+                            resumen_corto(intro, 260)
+                        );
+                        return self.decir(&m);
+                    }
+                    Some(verdad::Veredicto::NoSe(c)) => {
+                        let m = format!(
+                            "Eso no lo puedo confirmar: el texto de Wikipedia que tengo sobre «{titulo}» no trae {c}. No lo doy por cierto."
+                        );
+                        return self.decir(&m);
+                    }
+                    None => {}
+                }
+            }
+        }
         let opciones = self.cerebro.pensar(texto);
         let (intencion, seguridad) = opciones[0];
         // Con modelo de lenguaje, todo lo que es charla lo contesta él.
@@ -836,7 +904,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
         // «¿y cuándo nació?» después de una respuesta de Wikipedia: sigue el tema.
         if hay_lenguaje && self.ultimo_saber && corta && intencion == Intencion::Saber {
-            return self.charlar(texto);
+            return self.seguir_tema(texto);
         }
         // Si no se entiende y hay con quién hablar, se habla en vez de preguntar.
         let dudosa = seguridad < SEGURIDAD_MINIMA
@@ -925,7 +993,12 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             self.decir("(Cargando el modelo de lenguaje; la primera vez tarda un poco...)")?;
             self.salida.flush()?;
             match Lenguaje::abrir(&ruta) {
-                Ok(l) => self.lenguaje = Some(l),
+                Ok(mut l) => {
+                    if let Some(dir) = plataforma::carpeta_datos() {
+                        l.con_cache(dir.join("cache"));
+                    }
+                    self.lenguaje = Some(l);
+                }
                 Err(e) => {
                     self.decir(&format!("No pude abrir el modelo de lenguaje: {e}"))?;
                     return Ok(None);
@@ -974,10 +1047,28 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         format!(
             "Sos Velin Pal, un asistente de escritorio que corre sin internet en la computadora \
              de quien te habla.{con} Hablás en español rioplatense, de forma amable y breve \
-             (máximo tres oraciones). No inventes datos: si no sabés algo, decilo. Cuando te pasen \
+             (máximo tres oraciones). No inventes datos: si no sabés algo, decilo. Si quien te habla \
+             afirma algo que no sabés si es cierto, no lo des por cierto. Cuando te pasen \
              un texto de Wikipedia, respondé usando solo ese texto. En este modo no podés abrir \
              ni modificar nada."
         )
+    }
+
+    /// Una pregunta corta sobre el tema de recién: el modelo responde viendo el
+    /// texto de Wikipedia, para no inventar.
+    fn seguir_tema(&mut self, texto: &str) -> io::Result<()> {
+        let Some((titulo, intro)) = self.ultimo_articulo.clone() else {
+            return self.charlar(texto);
+        };
+        let consulta = format!(
+            "Texto de Wikipedia sobre «{titulo}»: {}\nPregunta: {}\nRespondé solo con lo que dice \
+             ese texto; si no lo dice, contestá que ahí no figura.",
+            resumen_corto(&intro, 320),
+            texto.trim()
+        );
+        let sistema = self.sistema();
+        self.generar(&sistema, &consulta, 120)?;
+        Ok(())
     }
 
     /// Conversación libre con el modelo de lenguaje.
@@ -1052,9 +1143,29 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         };
         self.ultimo_saber = true;
         let (titulo, intro) = (primero.titulo.clone(), primero.intro.clone());
+        self.ultimo_articulo = Some((titulo.clone(), intro.clone()));
+        // Una definición de un artículo que se llama justo así se responde con su
+        // texto: es instantáneo y no puede inventar nada.
+        let n = normalizar(pregunta);
+        let es_definicion = [
+            "que es ",
+            "que son ",
+            "quien es ",
+            "quien fue ",
+            "quienes fueron ",
+            "quienes son ",
+            "que fue ",
+        ]
+        .iter()
+        .any(|p| n.starts_with(p));
+        if es_definicion && primero.puntaje >= 100.0 {
+            self.decir(&format!("{titulo}: {}", resumen_corto(&intro, 420)))?;
+            self.decir("(Texto de Wikipedia, CC BY-SA.)")?;
+            return Ok(true);
+        }
         let otros: Vec<String> = resultados[1..].iter().map(|a| a.titulo.clone()).collect();
         if con_lenguaje && ruta_lenguaje().is_some() {
-            let breve = resumen_corto(&intro, 380);
+            let breve = resumen_corto(&intro, 320);
             let consulta = format!(
                 "Respondé usando solo este texto de Wikipedia («{titulo}»), en dos oraciones; \
                  si no alcanza, decilo.\nTexto: {breve}\nPregunta: {}",
