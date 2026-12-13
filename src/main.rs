@@ -75,6 +75,18 @@ fn main() -> ExitCode {
     }
 }
 
+/// El comienzo de un texto, cortado en un punto si se puede.
+fn resumen_corto(texto: &str, maximo: usize) -> String {
+    if texto.chars().count() <= maximo {
+        return texto.to_string();
+    }
+    let corte: String = texto.chars().take(maximo).collect();
+    match corte.rfind(". ") {
+        Some(i) if i > maximo / 3 => corte[..=i].to_string(),
+        _ => format!("{corte}…"),
+    }
+}
+
 /// Comandos para verificar el motor de lenguaje contra la referencia (los usa el CI):
 ///   lm-ids <lenguaje.bin> <texto>             → ids de tokens separados por coma
 ///   lm-voraz <lenguaje.bin> <sistema> <pregunta> <n> → respuesta sin azar ni penalización
@@ -899,13 +911,11 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         let (titulo, intro) = (primero.titulo.clone(), primero.intro.clone());
         let otros: Vec<String> = resultados[1..].iter().map(|a| a.titulo.clone()).collect();
         if con_lenguaje && ruta_lenguaje().is_some() {
-            let sistema = "Sos Velin Pal, un asistente de escritorio. Respondé en español \
-                rioplatense, en como máximo tres oraciones, usando solamente el texto de \
-                Wikipedia que se te da. Si el texto no alcanza para responder, decilo.";
-            let consulta = format!(
-                "Texto de Wikipedia («{titulo}»):\n{intro}\n\nPregunta: {}",
-                pregunta.trim()
-            );
+            let sistema = "Respondé en español, en dos oraciones, usando solo el texto dado. \
+                Si no alcanza, decilo.";
+            // Menos texto es menos espera: se manda solo el comienzo.
+            let breve = resumen_corto(&intro, 380);
+            let consulta = format!("Texto («{titulo}»): {breve}\nPregunta: {}", pregunta.trim());
             if self.generar(sistema, &consulta, 160)?.is_some() {
                 self.decir(&format!("(Fuente: Wikipedia, «{titulo}». Respuesta armada por el modelo: puede fallar.)"))?;
                 return Ok(());
