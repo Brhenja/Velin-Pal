@@ -70,6 +70,7 @@ fn main() -> ExitCode {
         sesion: None,
         ultimo_saber: false,
         ultimo_articulo: None,
+        ultima_identidad: None,
     };
 
     let resultado = if pal.conversando {
@@ -217,6 +218,8 @@ struct Pal<E: BufRead, S: Write> {
     ultimo_saber: bool,
     /// Título y comienzo del último artículo de Wikipedia con el que se respondió.
     ultimo_articulo: Option<(String, String)>,
+    /// Lo último que dije sobre qué soy (para «¿seguro?»).
+    ultima_identidad: Option<&'static str>,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -302,8 +305,16 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
         if let Some(r) = verdad::identidad(&normal) {
             self.ultimo_saber = false;
+            self.ultima_identidad = Some(r);
             return self.decir(r);
         }
+        if let Some(r) = self
+            .ultima_identidad
+            .filter(|_| verdad::pide_confirmar(&normal))
+        {
+            return self.decir(&format!("Seguro. {r}"));
+        }
+        self.ultima_identidad = None;
         if let Some(pasos) = plan::armar(&normal) {
             return self.plan(pasos);
         }
@@ -983,12 +994,11 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
-    /// Pide una respuesta al modelo de lenguaje y la muestra a medida que sale.
-    /// `None` si no está el modelo o falló (ya se avisó).
-    fn generar(&mut self, sistema: &str, pregunta: &str, max: usize) -> io::Result<Option<String>> {
+    /// Abre el modelo de lenguaje si todavía no se abrió. `false` si no se puede.
+    fn cargar_lenguaje(&mut self) -> io::Result<bool> {
         if self.lenguaje.is_none() {
             let Some(ruta) = ruta_lenguaje() else {
-                return Ok(None);
+                return Ok(false);
             };
             self.decir("(Cargando el modelo de lenguaje; la primera vez tarda un poco...)")?;
             self.salida.flush()?;
@@ -1001,9 +1011,18 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 }
                 Err(e) => {
                     self.decir(&format!("No pude abrir el modelo de lenguaje: {e}"))?;
-                    return Ok(None);
+                    return Ok(false);
                 }
             }
+        }
+        Ok(self.lenguaje.is_some())
+    }
+
+    /// Pide una respuesta al modelo de lenguaje y la muestra a medida que sale.
+    /// `None` si no está el modelo o falló (ya se avisó).
+    fn generar(&mut self, sistema: &str, pregunta: &str, max: usize) -> io::Result<Option<String>> {
+        if !self.cargar_lenguaje()? {
+            return Ok(None);
         }
         let Some(modelo) = self.lenguaje.as_ref() else {
             return Ok(None);
@@ -1046,7 +1065,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         });
         format!(
             "Sos Velin Pal, un asistente de escritorio que corre sin internet en la computadora \
-             de quien te habla.{con} Hablás en español rioplatense, de forma amable y breve \
+             de quien te habla.{con} Respondé siempre en español rioplatense, aunque te escriban en otro idioma, de forma amable y breve \
              (máximo tres oraciones). No inventes datos: si no sabés algo, decilo. Si quien te habla \
              afirma algo que no sabés si es cierto, no lo des por cierto. Cuando te pasen \
              un texto de Wikipedia, respondé usando solo ese texto. En este modo no podés abrir \
@@ -1078,6 +1097,16 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 "Para charlar de cualquier cosa necesito el archivo lenguaje.bin \
                  (se baja una sola vez de https://github.com/Brhenja/Velin-Pal/releases).",
             );
+        }
+        // Texto sin sentido (teclazos): el modelo se pone a inventar, mejor decirlo.
+        if self.cargar_lenguaje()?
+            && self
+                .lenguaje
+                .as_ref()
+                .is_some_and(|m| m.parece_ruido(texto))
+        {
+            self.ultimo_saber = false;
+            return self.decir("No te entendí. ¿Me lo decís de otra forma?");
         }
         let sistema = self.sistema();
         self.generar(&sistema, texto, 120)?;

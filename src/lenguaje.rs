@@ -995,6 +995,13 @@ impl Lenguaje {
         self.tokens.get(id as usize).map_or(&[], |t| t.as_slice())
     }
 
+    /// Un texto largo que el tokenizador parte en muchos pedacitos (teclazos,
+    /// letras sin sentido): el español normal da unos 0,3 tokens por carácter.
+    pub fn parece_ruido(&self, texto: &str) -> bool {
+        let n = texto.chars().filter(|c| !c.is_whitespace()).count();
+        n >= 20 && self.codificar(texto).len() as f32 > 0.5 * n as f32
+    }
+
     /// Carpeta para guardar el estado del texto fijo del comienzo.
     pub fn con_cache(&mut self, carpeta: std::path::PathBuf) {
         self.cache = Some(carpeta);

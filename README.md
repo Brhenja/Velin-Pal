@@ -83,3 +83,9 @@ Además: `olvidar N`, «1 paint» al enseñar, «quiero escribir» abre el bloc 
 - Planes de varios pasos: «abrí descargas y después escritorio». Solo se arman si cada pedazo es una orden conocida.
 - `velin-pal sintonizar wikipedia.bin tools/pruebas_wiki.txt`: búsqueda evolutiva de los pesos del ranking. Con 40 preguntas subió el entrenamiento de 0.81 a 0.90 y la validación quedó igual en 0.90, así que no se adoptaron los pesos nuevos.
 - El resumen de los artículos ya no empieza con avisos de redirección (requiere regenerar `wikipedia.bin`).
+
+## v0.8.1
+
+- «¿Y vos sos un humano?» y preguntas compuestas («¿qué es un humano? ¿vos sos uno?») ahora llegan a las reglas de identidad; «¿seguro?» confirma lo último que dije sobre mí en vez de contestar «¡Claro!».
+- Los teclazos («raidhiahihis…») se detectan (el tokenizador los parte en muchísimos pedacitos) y se contesta «No te entendí».
+- El modelo responde siempre en español (antes se pasaba al inglés con texto raro).
