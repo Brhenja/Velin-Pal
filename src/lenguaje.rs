@@ -1095,17 +1095,9 @@ impl Lenguaje {
         self.turno(&mut s, sistema, pregunta, max_nuevos, penalizacion, salida)
     }
 
-    /// Un turno de una charla que sigue: lo anterior queda en la sesión y no se
-    /// vuelve a procesar. `salida` recibe el texto a medida que sale.
-    pub fn turno(
-        &self,
-        s: &mut Sesion,
-        sistema: &str,
-        usuario: &str,
-        max_nuevos: usize,
-        penalizacion: f32,
-        salida: &mut dyn FnMut(&str),
-    ) -> io::Result<String> {
+    /// Deja la sesión lista para contestar: el texto fijo del comienzo (de la caché
+    /// si se puede) y el pedido. Devuelve los tokens del pedido, todavía sin procesar.
+    fn preparar(&self, s: &mut Sesion, sistema: &str, usuario: &str) -> io::Result<Vec<u32>> {
         let c = &self.cfg;
         if s.pos == 0 {
             let mut prefijo = vec![c.id_inicio];
@@ -1125,10 +1117,56 @@ impl Lenguaje {
         entrada.extend(self.codificar("\n"));
         entrada.push(c.id_inicio);
         entrada.extend(self.codificar("assistant\n"));
-        let tope = c.max_pos.min(2048);
-        if s.pos + entrada.len() + 8 > tope {
+        if s.pos + entrada.len() + 8 > c.max_pos.min(2048) {
             return Err(io::Error::other("la charla ya es demasiado larga"));
         }
+        Ok(entrada)
+    }
+
+    /// Elige entre opciones marcadas con una letra (A, B, C…) mirando una sola
+    /// palabra de salida: no genera texto. Devuelve la probabilidad de cada opción
+    /// (suman 1 entre ellas). Sirve para clasificar un pedido sin dejar que el
+    /// modelo escriba nada.
+    pub fn elegir(
+        &self,
+        s: &mut Sesion,
+        sistema: &str,
+        usuario: &str,
+        letras: &[char],
+    ) -> io::Result<Vec<f32>> {
+        let entrada = self.preparar(s, sistema, usuario)?;
+        let logits = self
+            .paso_lote(s, &entrada, true)
+            .ok_or_else(|| io::Error::other("el modelo no devolvió nada"))?;
+        let puntos: Vec<f32> = letras
+            .iter()
+            .map(|l| {
+                self.codificar(&l.to_string())
+                    .first()
+                    .and_then(|t| logits.get(*t as usize).copied())
+                    .unwrap_or(f32::NEG_INFINITY)
+            })
+            .collect();
+        let max = puntos.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let exp: Vec<f32> = puntos.iter().map(|p| (p - max).exp()).collect();
+        let suma: f32 = exp.iter().sum();
+        Ok(exp.iter().map(|e| e / suma).collect())
+    }
+
+    /// Un turno de una charla que sigue: lo anterior queda en la sesión y no se
+    /// vuelve a procesar. `salida` recibe el texto a medida que sale.
+    pub fn turno(
+        &self,
+        s: &mut Sesion,
+        sistema: &str,
+        usuario: &str,
+        max_nuevos: usize,
+        penalizacion: f32,
+        salida: &mut dyn FnMut(&str),
+    ) -> io::Result<String> {
+        let c = &self.cfg;
+        let entrada = self.preparar(s, sistema, usuario)?;
+        let tope = c.max_pos.min(2048);
         let mut logits = self.paso_lote(s, &entrada, true);
         let mut texto = String::new();
         let mut pendiente: Vec<u8> = Vec::new();

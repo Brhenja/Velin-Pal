@@ -1,12 +1,14 @@
 //! Velin Pal: entiende pedidos con reglas y, cuando no alcanzan, con una red
 //! neuronal propia que aprende de las correcciones.
 
+mod acciones;
 mod apps;
 mod buscar;
 mod calculo;
 mod cerebro;
 mod charla;
 mod corrector;
+mod hacer;
 mod hechos;
 mod lenguaje;
 mod modelo;
@@ -71,6 +73,8 @@ fn main() -> ExitCode {
         ultimo_saber: false,
         ultimo_articulo: None,
         ultima_identidad: None,
+        cwd: Pal::<io::StdinLock<'static>, io::Stdout>::carpeta_inicial(),
+        charla_ia: std::env::var_os("VELIN_CHARLA").is_some(),
     };
 
     let resultado = if pal.conversando {
@@ -220,6 +224,11 @@ struct Pal<E: BufRead, S: Write> {
     ultimo_articulo: Option<(String, String)>,
     /// Lo último que dije sobre qué soy (para «¿seguro?»).
     ultima_identidad: Option<&'static str>,
+    /// La carpeta en la que está la sesión («andá a descargas»).
+    cwd: PathBuf,
+    /// Con `true` el modelo de lenguaje también charla y redacta; con `false` solo
+    /// interpreta pedidos raros (con confirmación). Por defecto, `false`.
+    charla_ia: bool,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -286,6 +295,14 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "ia" | "charla" if !resto.is_empty() => {
                 return self.charlar(texto.trim().split_once(' ').map_or("", |p| p.1))
             }
+            "modo" if resto == "charla" || resto == "acciones" => {
+                self.charla_ia = resto == "charla";
+                return self.decir(if self.charla_ia {
+                    "Modo charla: el modelo de lenguaje también conversa y redacta (más lento)."
+                } else {
+                    "Modo acciones: el modelo solo me ayuda a entender pedidos raros."
+                });
+            }
             "corregir" if resto.is_empty() => {
                 return match self.ultima.clone() {
                     Some(frase) => self.ensenar(&frase),
@@ -293,6 +310,11 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 }
             }
             _ => {}
+        }
+        if let Some(a) = acciones::interpretar(texto.trim(), &normal) {
+            if self.accion(a)? {
+                return Ok(());
+            }
         }
         if let Some(respuesta) = calculo::responder(&normal) {
             return self.decir(&respuesta);
@@ -875,7 +897,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 | Intencion::Animo
                 | Intencion::Nada
         );
-        let hay_lenguaje = ruta_lenguaje().is_some();
+        let hay_lenguaje = self.charla_ia && ruta_lenguaje().is_some();
         let corta = texto.split_whitespace().count() <= 5;
         // Una pregunta de las de «qué/por qué/cómo…» se prueba primero con Wikipedia;
         // si no hay un artículo que calce bien, la contesta la charla.
@@ -917,17 +939,6 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         if hay_lenguaje && self.ultimo_saber && corta && intencion == Intencion::Saber {
             return self.seguir_tema(texto);
         }
-        // Si no se entiende y hay con quién hablar, se habla en vez de preguntar.
-        let dudosa = seguridad < SEGURIDAD_MINIMA
-            || seguridad - opciones.get(1).map_or(0.0, |o| o.1) < VENTAJA_MINIMA;
-        if hay_lenguaje && dudosa {
-            return self.charlar(texto);
-        }
-        let ventaja = seguridad - opciones.get(1).map_or(0.0, |o| o.1);
-        if seguridad < SEGURIDAD_MINIMA || ventaja < VENTAJA_MINIMA {
-            return self.ensenar(texto);
-        }
-
         // La red no entiende negaciones: ante un «no ...» no propone acciones.
         let es_accion = matches!(
             intencion,
@@ -937,9 +948,34 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             return self.decir("Perfecto, no hago nada.");
         }
 
+        // Si no se entiende y hay con quién hablar, se habla en vez de preguntar.
+        let dudosa = seguridad < SEGURIDAD_MINIMA
+            || seguridad - opciones.get(1).map_or(0.0, |o| o.1) < VENTAJA_MINIMA;
+        if hay_lenguaje && dudosa {
+            return self.charlar(texto);
+        }
+        let ventaja = seguridad - opciones.get(1).map_or(0.0, |o| o.1);
+        if seguridad < SEGURIDAD_MINIMA || ventaja < VENTAJA_MINIMA {
+            // Último recurso antes de pedir que me enseñen: el modelo elige qué
+            // querías hacer, y el código arma y valida la orden.
+            if self.interpretar_con_modelo(texto)? {
+                return Ok(());
+            }
+            return self.ensenar(texto);
+        }
+
+        // Si la red dice «abrir/buscar/ordenar» pero las reglas no entendieron el pedido,
+        // el modelo elige entre las acciones de la lista (y se confirma).
+        if es_accion && self.interpretar_con_modelo(texto)? {
+            return Ok(());
+        }
+
         match intencion {
             Intencion::Capacidades => self.ayuda(),
-            Intencion::Saber => self.saber(texto, true, 0.0).map(|_| ()),
+            Intencion::Saber => {
+                let con = self.charla_ia;
+                self.saber(texto, con, 0.0).map(|_| ())
+            }
             Intencion::Calculo => self.decir(
                 "Esa cuenta no la pude resolver. Probá así: «cuánto es 12 por 7», \
                  «raíz cuadrada de 144», «el 20 % de 300», «2 elevado a 10».",
@@ -1071,6 +1107,53 @@ impl<E: BufRead, S: Write> Pal<E, S> {
              un texto de Wikipedia, respondé usando solo ese texto. En este modo no podés abrir \
              ni modificar nada."
         )
+    }
+
+    /// El modelo de lenguaje elige una de las acciones de una lista (una letra);
+    /// la frase la arma el código y la ejecuta solo si el usuario confirma.
+    /// `true` si se encargó del pedido.
+    fn interpretar_con_modelo(&mut self, texto: &str) -> io::Result<bool> {
+        if !self.conversando || ruta_lenguaje().is_none() || !self.cargar_lenguaje()? {
+            return Ok(false);
+        }
+        let Some(modelo) = self.lenguaje.as_ref() else {
+            return Ok(false);
+        };
+        // Sesión aparte: esto no entra en la charla.
+        let mut sesion = modelo.nueva_sesion();
+        let Ok(probas) = modelo.elegir(
+            &mut sesion,
+            acciones::SISTEMA_ELEGIR,
+            &acciones::pregunta_de_opciones(texto),
+            acciones::LETRAS,
+        ) else {
+            return Ok(false);
+        };
+        let (mejor, p) = probas
+            .iter()
+            .copied()
+            .enumerate()
+            .fold((0, 0.0f32), |a, (i, x)| if x > a.1 { (i, x) } else { a });
+        if std::env::var_os("VELIN_DEBUG").is_some() {
+            eprintln!("[modelo] {probas:.2?}");
+        }
+        if p < 0.5 {
+            return Ok(false);
+        }
+        let Some(frase) = acciones::frase_para(mejor, texto) else {
+            return Ok(false);
+        };
+        let normal = normalizar(&frase);
+        let entendible = acciones::interpretar(&frase, &normal).is_some()
+            || orden::interpretar(&frase) != Orden::Desconocida;
+        if !entendible {
+            return Ok(false);
+        }
+        if !self.si(&format!("¿Quisiste decir «{frase}»? (s/n) "))? {
+            return Ok(false);
+        }
+        self.atender(&frase)?;
+        Ok(true)
     }
 
     /// Una pregunta corta sobre el tema de recién: el modelo responde viendo el
@@ -1308,12 +1391,17 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn ayuda(&mut self) -> io::Result<()> {
-        self.decir("Abro programas y carpetas, busco archivos, ordeno carpetas y charlo.")?;
+        self.decir("Manejo tu compu: abro programas, carpetas y archivos; busco; ordeno; creo carpetas y archivos nuevos;")?;
+        self.decir("voy a carpetas, listo, y te digo cuánto pesa algo. Nunca borro ni piso nada.")?;
+        self.decir("Probá: «andá a descargas», «qué hay acá», «cuánto pesa esta carpeta», «subí un nivel»,")?;
+        self.decir("«dónde estoy», «creá una carpeta Fotos», «creá un archivo notas.txt con el texto hola»,")?;
+        self.decir("«abrí notas.txt», «mi ip», «espacio libre», «procesos», «ping a google.com».")?;
         self.decir("Probá: «abrí paint», «buscá el zip de mods», «ordená el escritorio»,")?;
         self.decir("«deshacé», «y descargas?», «de nuevo», «cuánto es 12 por 7»,")?;
         self.decir("«raíz cuadrada de 144», «contame un chiste», «me llamo ...»,")?;
         self.decir("«qué es una red neuronal», «quién fue San Martín» (con wikipedia.bin).")?;
         self.decir("Si hablás de otra forma, intento adivinar y aprendo de tu respuesta.")?;
+        self.decir("modo charla|acciones  activa o apaga la charla con el modelo de lenguaje")?;
         self.decir("pensa <frase>  muestra qué opina la red neuronal")?;
         self.decir("corregir       enseñarle de nuevo la última frase dudosa")?;
         self.decir("aprendido      lo que me enseñaste;  olvidar  quita lo último")?;

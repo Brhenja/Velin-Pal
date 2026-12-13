@@ -89,3 +89,18 @@ Además: `olvidar N`, «1 paint» al enseñar, «quiero escribir» abre el bloc 
 - «¿Y vos sos un humano?» y preguntas compuestas («¿qué es un humano? ¿vos sos uno?») ahora llegan a las reglas de identidad; «¿seguro?» confirma lo último que dije sobre mí en vez de contestar «¡Claro!».
 - Los teclazos («raidhiahihis…») se detectan (el tokenizador los parte en muchísimos pedacitos) y se contesta «No te entendí».
 - El modelo responde siempre en español (antes se pasaba al inglés con texto raro).
+
+## v0.9.0 — enfoque: acciones sobre la compu
+
+Velin Pal pasa a ser, ante todo, un asistente para manejar la computadora. El modelo de lenguaje queda recortado: por defecto **no charla** (`modo charla` lo vuelve a activar, o `VELIN_CHARLA=1`).
+
+Acciones nuevas (reglas, sin modelo; todas con la carpeta actual de la sesión):
+- `andá a descargas`, `entrá a la carpeta Fotos`, `subí un nivel`, `andá a C:\Users\...`, `dónde estoy`
+- `qué hay acá`, `qué hay en descargas`
+- `cuánto pesa esta carpeta`, `cuánto pesa informe.pdf` (suma recursiva, sin seguir enlaces, con tope de tiempo)
+- `creá una carpeta Fotos`, `creá un archivo notas.txt con el texto hola` (siempre pregunta antes; nunca pisa algo que existe; no crea en carpetas del sistema; verifica que quedó bien)
+- `abrí notas.txt` (si está en la carpeta actual; programas y scripts no se ejecutan desde acá)
+- Comandos de una **lista cerrada** de solo lectura, sin shell y con tope de 10 s: `mi ip`, `espacio libre`, `ram libre`, `procesos`, `versión del sistema`, `quién soy`, `ping a <sitio>` (el sitio se valida). «Ejecutá <cualquier cosa>» no ejecuta nada: es una regla de seguridad.
+- Cada creación, cada comando, cada `ir`, `pesar` y `abrir` queda en `registro.log` (una línea por operación, con resultado).
+
+El modelo de lenguaje ahora se usa para una sola cosa específica: cuando las reglas no entienden un pedido, **elige una letra** de una lista de acciones (sin generar texto), el código arma la frase, la valida con las reglas y pregunta «¿Quisiste decir …? (s/n)» antes de hacer nada.
