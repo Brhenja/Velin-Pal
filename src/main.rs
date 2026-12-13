@@ -207,7 +207,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "apps" => return self.listar(resto),
             "indexar" if resto.is_empty() => return self.indexar(),
             "aprendido" if resto.is_empty() => return self.aprendido(),
-            "olvidar" if resto.is_empty() => return self.olvidar(),
+            "olvidar" if resto.is_empty() => return self.olvidar(None),
+            "olvidar" if resto.parse::<usize>().is_ok() => {
+                return self.olvidar(resto.parse().ok());
+            }
             "wiki" | "wikipedia" if !resto.is_empty() => return self.saber(resto, false),
             "ia" | "charla" if !resto.is_empty() => {
                 return self.charlar(texto.trim().split_once(' ').map_or("", |p| p.1))
@@ -885,7 +888,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             return Ok(());
         };
         let inicio = Instant::now();
-        let resultados = match wiki.buscar(&tema, 3) {
+        let resultados = match wiki.buscar(&tema, 3, normalizar(pregunta).starts_with("quien")) {
             Ok(r) => r,
             Err(e) => return self.decir(&format!("Se rompió la lectura de Wikipedia: {e}")),
         };
@@ -929,6 +932,18 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             .preguntar("O escribí: calculo, hora, fecha, chiste, saludo, animo, internet... (Enter = saltear) ")?
             .map(|r| normalizar(&r))
             .unwrap_or_default();
+        // «1 paint»: la intención y, de paso, qué abrir.
+        let (clave, objetivo) = respuesta
+            .split_once(' ')
+            .unwrap_or((respuesta.as_str(), ""));
+        if clave == "1" && !objetivo.is_empty() {
+            if let Err(e) = self.cerebro.aprender(texto, Intencion::Abrir) {
+                self.decir(&format!("No pude guardarlo: {e}"))?;
+            } else {
+                self.decir("Anotado, lo aprendo.")?;
+            }
+            return self.abrir(objetivo);
+        }
         let intencion = match respuesta.as_str() {
             "" => return self.decir("Lo dejo ahí."),
             "1" => Intencion::Abrir,
@@ -963,19 +978,23 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             return self.decir("Todavía no me enseñaste nada.");
         }
         let desde = lista.len().saturating_sub(15);
-        for (frase, intencion) in &lista[desde..] {
-            self.decir(&format!("  {intencion:10} {frase}"))?;
+        for (i, (frase, intencion)) in lista.iter().enumerate().skip(desde) {
+            self.decir(&format!("  {:>3}  {intencion:10} {frase}", i + 1))?;
         }
         self.decir(&format!(
-            "{} cosas aprendidas. «olvidar» quita la última.",
+            "{} cosas aprendidas. «olvidar» quita la última; «olvidar 7» quita la número 7.",
             lista.len()
         ))
     }
 
-    fn olvidar(&mut self) -> io::Result<()> {
-        match self.cerebro.olvidar_ultima() {
+    fn olvidar(&mut self, numero: Option<usize>) -> io::Result<()> {
+        let r = match numero {
+            Some(n) => self.cerebro.olvidar_numero(n),
+            None => self.cerebro.olvidar_ultima(),
+        };
+        match r {
             Ok(Some(frase)) => self.decir(&format!("Listo, me olvido de «{frase}».")),
-            Ok(None) => self.decir("No hay nada que olvidar."),
+            Ok(None) => self.decir("No hay nada que olvidar con ese número."),
             Err(e) => self.decir(&format!("No pude: {e}")),
         }
     }

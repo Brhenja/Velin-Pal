@@ -105,6 +105,9 @@ const PARA: &[(&str, &str)] = &[
     ("navegar", "navegador"),
     ("calcular", "calculadora"),
     ("anotar", "bloc de notas"),
+    ("escribir", "bloc de notas"),
+    ("tomar notas", "bloc de notas"),
+    ("dibujo", "paint"),
 ];
 
 /// Coincidencias del mejor nivel encontrado. Vacío si no hay ninguna.
@@ -211,5 +214,15 @@ mod pruebas {
             mencionada(&apps, "quiero usar el paint ya"),
             Some("paint".into())
         );
+    }
+
+    #[test]
+    fn actividades_sin_nombre_de_programa() {
+        let apps = lista(&["Bloc de notas", "Paint"]);
+        assert_eq!(
+            mencionada(&apps, "quiero escribir").as_deref(),
+            Some("bloc de notas")
+        );
+        assert_eq!(mencionada(&apps, "mejor dibujar").as_deref(), Some("paint"));
     }
 }

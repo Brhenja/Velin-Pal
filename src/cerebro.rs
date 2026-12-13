@@ -155,6 +155,18 @@ impl Cerebro {
             .collect()
     }
 
+    /// Deja de usar la enseñanza número `n` (empezando en 1, como la muestra `aprendido`).
+    pub fn olvidar_numero(&mut self, n: usize) -> io::Result<Option<String>> {
+        let Some((frase, _)) = n
+            .checked_sub(1)
+            .and_then(|i| self.aprendidas().into_iter().nth(i))
+        else {
+            return Ok(None);
+        };
+        self.anotar("olvidar", &frase)?;
+        Ok(Some(frase))
+    }
+
     /// Deja de usar lo último que se enseñó (queda anotado, no se borra nada).
     pub fn olvidar_ultima(&mut self) -> io::Result<Option<String>> {
         let Some((frase, _)) = self.aprendidas().pop() else {

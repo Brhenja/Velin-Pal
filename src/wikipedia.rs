@@ -191,7 +191,12 @@ impl Wikipedia {
     }
 
     /// Los artículos que mejor responden a `consulta`, el mejor primero.
-    pub fn buscar(&mut self, consulta: &str, cuantos: usize) -> io::Result<Vec<Articulo>> {
+    pub fn buscar(
+        &mut self,
+        consulta: &str,
+        cuantos: usize,
+        persona: bool,
+    ) -> io::Result<Vec<Articulo>> {
         let todas = palabras(consulta);
         let utiles: Vec<&str> = {
             let mut v: Vec<&str> = todas
@@ -249,7 +254,7 @@ impl Wikipedia {
                 let cobertura = (coincide as f32 / n).min(1.0);
                 // Los documentos van de más a menos importantes.
                 let rango = 1.0 - doc as f32 / total;
-                let importancia = 1.0 + 2.0 * rango * rango;
+                let importancia = 1.0 + 3.0 * rango.powi(6);
                 (p * cobertura * cobertura * importancia, doc)
             })
             .collect();
@@ -284,11 +289,29 @@ impl Wikipedia {
             } else {
                 1.0
             };
-            candidatos.push((p * factor * particular, articulo));
+            // Ante un «quién», valen más los artículos que describen a una persona.
+            let de_persona = if persona && parece_persona(&articulo.intro) {
+                1.8
+            } else {
+                1.0
+            };
+            candidatos.push((p * factor * particular * de_persona, articulo));
         }
         candidatos.sort_by(|a, b| b.0.total_cmp(&a.0));
         Ok(candidatos.into_iter().take(cuantos).map(|c| c.1).collect())
     }
+}
+
+/// Una introducción que arranca con fechas de vida y dice «fue un/una»…
+fn parece_persona(intro: &str) -> bool {
+    let inicio: String = intro.chars().take(160).collect();
+    let anio = inicio
+        .split(|c: char| !c.is_ascii_digit())
+        .any(|n| n.len() == 4 && matches!(n.as_bytes()[0], b'1' | b'2'));
+    let resto: String = intro.chars().take(320).collect();
+    anio && ["fue un", "fue una", "es un", "es una", "nació", "nacio"]
+        .iter()
+        .any(|m| resto.contains(m))
 }
 
 /// De una pregunta («qué es una red neuronal») saca de qué se trata.
@@ -368,42 +391,46 @@ mod pruebas {
     fn encuentra_por_titulo_y_por_palabras() {
         let mut w = mini();
         assert_eq!(w.cantidad(), 9);
-        let r = w.buscar(&tema("¿qué es una red neuronal?"), 3).unwrap();
+        let r = w
+            .buscar(&tema("¿qué es una red neuronal?"), 3, false)
+            .unwrap();
         assert_eq!(r[0].titulo, "Red neuronal artificial");
         assert!(r[0].intro.contains("modelo computacional"));
 
-        let r = w.buscar(&tema("quién fue san martín"), 3).unwrap();
+        let r = w.buscar(&tema("quién fue san martín"), 3, true).unwrap();
         assert_eq!(r[0].titulo, "José de San Martín");
 
         // Entre varios significados gana el más importante, y sin restos de plantillas.
-        let r = w.buscar("san martin", 3).unwrap();
+        let r = w.buscar("san martin", 3, true).unwrap();
         assert_eq!(r[0].titulo, "José de San Martín");
         assert!(r.iter().all(|a| !a.intro.contains("{{")));
 
         // El plural encuentra el singular, y el título corto gana al largo.
-        let r = w.buscar(&tema("¿qué eran los dinosaurios?"), 3).unwrap();
+        let r = w
+            .buscar(&tema("¿qué eran los dinosaurios?"), 3, false)
+            .unwrap();
         assert_eq!(r[0].titulo, "Dinosaurio");
 
-        let r = w.buscar("fotosintesis", 3).unwrap();
+        let r = w.buscar("fotosintesis", 3, false).unwrap();
         assert_eq!(r[0].titulo, "Fotosíntesis");
 
         // Por el título sin el paréntesis, y con el otro significado cerca.
-        let r = w.buscar("mercurio", 3).unwrap();
+        let r = w.buscar("mercurio", 3, false).unwrap();
         assert!(r.len() >= 2);
         assert!(r.iter().take(2).all(|a| a.titulo.starts_with("Mercurio")));
 
         // Con palabras del texto, no solo del título.
-        let r = w.buscar("capital paris", 3).unwrap();
+        let r = w.buscar("capital paris", 3, false).unwrap();
         assert_eq!(r[0].titulo, "Francia");
     }
 
     #[test]
     fn no_inventa() {
         let mut w = mini();
-        assert!(w.buscar("zzzqwx", 3).unwrap().is_empty());
-        assert!(w.buscar("el de la", 3).unwrap().is_empty());
+        assert!(w.buscar("zzzqwx", 3, false).unwrap().is_empty());
+        assert!(w.buscar("el de la", 3, false).unwrap().is_empty());
         // La lista descartada no está.
-        assert!(w.buscar("lista de cosas", 3).unwrap().is_empty());
+        assert!(w.buscar("lista de cosas", 3, false).unwrap().is_empty());
     }
 
     #[test]

@@ -46,3 +46,13 @@ Cosas para probar:
 - **Tus correcciones mandan**: lo que enseñás con `corregir` se compara por parecido y gana sobre el modelo, sin reentrenar.
 - **Corrector de tipeo** para palabras conocidas, **contexto** («y el escritorio?», «de nuevo»), calculadora con raíz, potencias y porcentajes, respuestas a lo que no puede hacer (clima, noticias, mensajes).
 - `tools/prueba.txt`: 204 frases escritas a mano para medir el acierto real.
+
+## Novedades v0.7.0: Wikipedia y modelo de lenguaje (opcionales)
+
+Dos archivos aparte, que se bajan una vez desde **Releases** y se ponen en la carpeta de datos (el comando `info` la muestra) o al lado del `.exe`:
+
+- `wikipedia.bin` (≈110 MB, 200 mil artículos de la Wikipedia en español, introducciones; CC BY-SA 4.0). Preguntas como «qué es una red neuronal» o «quién fue San Martín». Lo arma `tools/wiki_construir.py` en el CI.
+- `lenguaje.bin` (≈500 MB, Qwen2.5-0.5B-Instruct, Apache 2.0, en enteros de 8 bits). Motor propio en `src/lenguaje.rs` (tokenizador, transformer, SSSE3 si hay). Redacta la respuesta con el texto de Wikipedia, y charla cuando no hay un pedido (`ia <frase>` fuerza la charla). Verificado en el CI contra transformers: mismos tokens y mismo texto.
+
+Sin esos archivos todo sigue funcionando como antes. El modelo solo genera texto: no ejecuta nada.
+Además: `olvidar N`, «1 paint» al enseñar, «quiero escribir» abre el bloc de notas.
