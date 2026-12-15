@@ -33,7 +33,7 @@ fn duracion(s: u64) -> String {
 
 impl<E: BufRead, S: Write> Pal<E, S> {
     pub fn diario(&mut self, d: Diario) -> io::Result<()> {
-        match d {
+        match d.clone() {
             Diario::NotaNueva(t) => match diario::guardar_nota(&t) {
                 Ok(()) => {
                     registrar("nota", "nota agregada", "ok");
@@ -41,20 +41,57 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 }
                 Err(e) => self.decir(&format!("No pude guardar la nota: {e}")),
             },
-            Diario::NotasVer => {
+            Diario::NotasVer | Diario::NotasPendientes | Diario::NotasBuscar(_) => {
                 let notas = diario::leer_notas();
+                let hechas = diario::leer_hechas();
                 if notas.is_empty() {
                     return self.decir("Todavía no anotaste nada. Decime «anotá comprar pan».");
                 }
-                let desde = notas.len().saturating_sub(15);
+                let solo_pendientes = matches!(d, Diario::NotasPendientes);
+                let buscado: Vec<String> = match &d {
+                    Diario::NotasBuscar(q) => {
+                        q.split_whitespace().map(crate::orden::normalizar).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                let mut mostradas = 0;
+                let filtrando = solo_pendientes || !buscado.is_empty();
+                let desde = if filtrando {
+                    0
+                } else {
+                    notas.len().saturating_sub(15)
+                };
                 for (i, n) in notas.iter().enumerate().skip(desde) {
-                    self.decir(&format!("  {:>3}  {n}", i + 1))?;
+                    let hecha = hechas.contains(&(i + 1));
+                    let normal = crate::orden::normalizar(n);
+                    if (solo_pendientes && hecha)
+                        || !buscado.iter().all(|w| normal.contains(w.as_str()))
+                    {
+                        continue;
+                    }
+                    mostradas += 1;
+                    self.decir(&format!(
+                        "  {:>3}  [{}] {n}",
+                        i + 1,
+                        if hecha { "x" } else { " " }
+                    ))?;
+                }
+                if mostradas == 0 {
+                    return self.decir("No encontré notas así.");
                 }
                 self.decir(&format!(
-                    "{} notas (están en notas.txt, en la carpeta de datos; yo solo agrego, no borro).",
-                    notas.len()
+                    "{} notas en total, {} hechas. «marcá la nota 2 como hecha» la tacha (no se borra nada).",
+                    notas.len(),
+                    hechas.len()
                 ))
             }
+            Diario::NotaHecha(n) => match diario::marcar_hecha(n) {
+                Ok(()) => {
+                    registrar("nota", &format!("nota {n} hecha"), "ok");
+                    self.decir(&format!("Listo, la nota {n} quedó marcada como hecha."))
+                }
+                Err(e) => self.decir(&e),
+            },
             Diario::Temporizador { segundos, aviso } => {
                 if AVISOS_ACTIVOS.load(Ordering::SeqCst) >= MAX_AVISOS {
                     return self.decir("Ya hay demasiados avisos activos.");
@@ -83,7 +120,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             } => match diario::generar_clave(largo, numeros, simbolos) {
                 Some(c) => {
                     registrar("clave", &format!("generada de {largo}"), "ok");
-                    self.decir(&c)?;
+                    self.decir_privado(&c)?;
                     self.decir("(La generé con el aleatorio del sistema. No la guardo en ningún lado: copiala ahora.)")
                 }
                 None => self.decir("No pude conseguir números aleatorios del sistema."),
@@ -126,6 +163,47 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
+    /// Cómo arreglar «link.exe not found» al compilar Rust en Windows.
+    pub fn ayuda_linker(&mut self) -> io::Result<()> {
+        let zip = plataforma::carpeta(crate::orden::Carpeta::Descargas).and_then(|d| {
+            fs::read_dir(d)
+                .ok()?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .find(|p| {
+                    let n = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                    n.starts_with("llvm-mingw") && n.ends_with(".zip")
+                })
+        });
+        self.decir("«link.exe not found» quiere decir que Rust usa el compilador de Microsoft y no está instalado. Dos caminos:")?;
+        self.decir("A) Oficial (pesado, 2-3 GB): instalá «Build Tools for Visual Studio» con «Desarrollo para el escritorio con C++».")?;
+        self.decir("B) Con llvm-mingw (liviano). En PowerShell:")?;
+        match zip {
+            Some(z) => {
+                let base = z
+                    .file_stem()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.decir(&format!("  (encontré {} en Descargas)", z.display()))?;
+                self.decir(&format!("  Expand-Archive \"{}\" C:\\", z.display()))?;
+                self.decir(&format!("  $env:Path += \";C:\\{base}\\bin\""))?;
+            }
+            None => {
+                self.decir("  Bajá llvm-mingw (la versión x86_64 «ucrt») y descomprimila en C:\\")?;
+                self.decir("  $env:Path += \";C:\\<carpeta-de-llvm-mingw>\\bin\"")?;
+            }
+        }
+        self.decir("  rustup target add x86_64-pc-windows-gnu")?;
+        self.decir(
+            "  $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = \"x86_64-w64-mingw32-clang\"",
+        )?;
+        self.decir("  cargo run --target x86_64-pc-windows-gnu")?;
+        self.decir("(Las variables de PowerShell valen solo para esa ventana. El camino B no lo probé en tu máquina.)")
+    }
+
     // ----------------------------------------------------------------- API
 
     pub fn api_comando(&mut self, resto: &str) -> io::Result<()> {
@@ -163,7 +241,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 }
                 let clave = match clave_pegada {
                     Some(c) => c,
-                    None => self.preguntar("Clave (freellmapi-...): ")?.unwrap_or_default(),
+                    None => self.preguntar_privado("Clave (freellmapi-...): ")?.unwrap_or_default(),
                 };
                 if !api::clave_valida(&clave) {
                     return self.decir("La clave tiene caracteres raros o está vacía. No guardé nada.");
@@ -322,6 +400,43 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             p.archivos.len(),
             carpeta.display()
         ))?;
-        Ok(())
+        self.ultimo_objeto = Some(carpeta.clone());
+        self.como_correrlo(&p, &carpeta)
+    }
+
+    /// Dice cómo probar lo que se acaba de crear, según los archivos.
+    fn como_correrlo(&mut self, p: &api::Proyecto, carpeta: &std::path::Path) -> io::Result<()> {
+        let hay = |n: &str| p.archivos.iter().any(|(r, _)| r.eq_ignore_ascii_case(n));
+        let termina = |e: &str| {
+            p.archivos
+                .iter()
+                .any(|(r, _)| r.to_lowercase().ends_with(e))
+        };
+        let (cmd, nota): (&str, &str) = if hay("Cargo.toml") {
+            (
+                "cargo run",
+                "Necesita Rust instalado. En Windows, si dice «link.exe not found», falta un enlazador (preguntame «arreglar linker»).",
+            )
+        } else if hay("package.json") {
+            ("npm install && npm start", "Necesita Node.js.")
+        } else if hay("requirements.txt") || termina(".py") {
+            (
+                "python main.py",
+                "Necesita Python (ajustá el nombre del archivo principal si es otro).",
+            )
+        } else if hay("index.html") {
+            (
+                "",
+                "Abrí index.html con el navegador: «abrí index.html» desde esa carpeta.",
+            )
+        } else {
+            ("", "Revisá el README.md que trae para ver cómo usarlo.")
+        };
+        self.decir("Para probarlo:")?;
+        self.decir(&format!("  cd \"{}\"", carpeta.display()))?;
+        if !cmd.is_empty() {
+            self.decir(&format!("  {cmd}"))?;
+        }
+        self.decir(nota)
     }
 }

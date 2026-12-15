@@ -131,6 +131,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             return self.decir("Eso no es una carpeta.");
         }
         registrar("ir", &ruta.display().to_string(), "ok");
+        self.ultimo_objeto = Some(ruta.clone());
         self.cwd = ruta;
         let m = format!("Ahora estás en {}", self.cwd.display());
         self.decir(&m)
@@ -145,6 +146,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 None => return Ok(()),
             },
         };
+        self.ultimo_objeto = Some(carpeta.clone());
         let Ok(rd) = fs::read_dir(&carpeta) else {
             return self.decir(&format!("No pude leer {}.", carpeta.display()));
         };
@@ -187,6 +189,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 None => return Ok(()),
             },
         };
+        self.ultimo_objeto = Some(ruta.clone());
         let m = acciones::medir(&ruta, Duration::from_secs(8));
         let nombre = ruta.file_name().map_or_else(
             || ruta.display().to_string(),
@@ -267,7 +270,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             r,
         );
         match hecho {
-            Ok(()) if verificado => self.decir(&format!("Listo: creé {}.", destino.display())),
+            Ok(()) if verificado => {
+                self.ultimo_objeto = Some(destino.clone());
+                self.decir(&format!("Listo: creé {}.", destino.display()))
+            }
             Ok(()) => self.decir("Se creó pero no pude comprobar que quedó bien."),
             Err(e) => self.decir(&format!("No pude crearlo: {e}")),
         }
@@ -299,6 +305,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             )?;
             return Ok(true);
         }
+        self.ultimo_objeto = Some(ruta.clone());
         let r = plataforma::abrir_ruta(ruta);
         registrar(
             "abrir",
@@ -308,6 +315,91 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         match r {
             Ok(()) => self.decir(&format!("Abriendo {}.", ruta.display()))?,
             Err(e) => self.decir(&format!("No pude abrirlo: {e}"))?,
+        }
+        Ok(true)
+    }
+
+    /// «abrila», «cuánto pesa eso», «entrá ahí», «qué hay adentro»: se refieren a lo último
+    /// de lo que se habló. Devuelve `false` si la frase no es de ese tipo.
+    pub fn sobre_objeto(&mut self, normal: &str) -> io::Result<bool> {
+        const REFERENCIA: &[&str] = &["eso", "esa", "ese", "ahi", "alli", "adentro"];
+        const RELLENO: &[&str] = &[
+            "la", "lo", "a", "al", "en", "de", "que", "hay", "tiene", "carpeta", "archivo", "me",
+            "por", "favor", "cuanto", "pesa", "ocupa", "mostrame", "dentro", "y", "ahora", "entra",
+            "entrar", "anda", "abri", "abrime", "metete", "ir", "vamos", "tamano", "peso", "mide",
+        ];
+        const CLITICOS: &[&str] = &[
+            "abrila",
+            "abrilo",
+            "pesala",
+            "pesalo",
+            "entrala",
+            "entralo",
+            "listala",
+            "listalo",
+            "mostramela",
+            "mostramelo",
+        ];
+        let Some(objeto) = self.ultimo_objeto.clone() else {
+            return Ok(false);
+        };
+        let limpio = normal.replace(['¿', '?', '!', '.', ','], "");
+        let n: Vec<&str> = limpio.split_whitespace().collect();
+        let Some(&verbo) = n.first() else {
+            return Ok(false);
+        };
+        let clitico = CLITICOS.contains(&verbo);
+        if !(clitico || n.iter().any(|w| REFERENCIA.contains(w)))
+            || !n
+                .iter()
+                .all(|w| REFERENCIA.contains(w) || RELLENO.contains(w) || *w == verbo)
+        {
+            return Ok(false);
+        }
+        let ruta = objeto.display().to_string();
+        let destino = Destino::Ruta(ruta);
+        if n.iter()
+            .any(|w| matches!(*w, "pesa" | "ocupa" | "peso" | "tamano" | "mide"))
+            || matches!(verbo, "pesala" | "pesalo")
+        {
+            self.pesar(Some(&destino))?;
+        } else if matches!(verbo, "abri" | "abrime" | "abrila" | "abrilo") {
+            if es_programa(&objeto) {
+                self.decir("Ese es un programa o un script: no lo ejecuto desde acá.")?;
+            } else {
+                let r = plataforma::abrir_ruta(&objeto);
+                registrar(
+                    "abrir",
+                    &objeto.display().to_string(),
+                    if r.is_ok() { "ok" } else { "falló" },
+                );
+                match r {
+                    Ok(()) => self.decir(&format!("Abriendo {}.", objeto.display()))?,
+                    Err(e) => self.decir(&format!("No pude abrirlo: {e}"))?,
+                }
+            }
+        } else if matches!(
+            verbo,
+            "entra" | "entrar" | "anda" | "metete" | "ir" | "vamos" | "entrala" | "entralo"
+        ) {
+            let carpeta = if objeto.is_dir() {
+                objeto
+            } else {
+                objeto.parent().map_or(objeto.clone(), PathBuf::from)
+            };
+            self.ir(&Destino::Ruta(carpeta.display().to_string()))?;
+        } else if matches!(
+            verbo,
+            "listala" | "listalo" | "que" | "mostrame" | "mostramela" | "mostramelo"
+        ) {
+            let carpeta = if objeto.is_dir() {
+                objeto
+            } else {
+                objeto.parent().map_or(objeto.clone(), PathBuf::from)
+            };
+            self.listar_carpeta(Some(&Destino::Ruta(carpeta.display().to_string())))?;
+        } else {
+            return Ok(false);
         }
         Ok(true)
     }

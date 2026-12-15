@@ -15,6 +15,9 @@ use std::io::Write;
 pub enum Diario {
     NotaNueva(String),
     NotasVer,
+    NotasPendientes,
+    NotasBuscar(String),
+    NotaHecha(usize),
     Temporizador {
         segundos: u64,
         aviso: String,
@@ -157,6 +160,31 @@ pub fn guardar_nota(texto: &str) -> Result<(), String> {
         .open(ruta)
         .map_err(|e| e.to_string())?;
     writeln!(f, "{segundos}|{}", texto.replace(['\n', '\r'], " ")).map_err(|e| e.to_string())
+}
+
+/// Números de las notas marcadas como hechas (solo se agrega, nunca se borra).
+pub fn leer_hechas() -> Vec<usize> {
+    let Some(ruta) = archivo_datos("notas_hechas.txt") else {
+        return Vec::new();
+    };
+    fs::read_to_string(ruta)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect()
+}
+
+pub fn marcar_hecha(n: usize) -> Result<(), String> {
+    if n == 0 || n > leer_notas().len() {
+        return Err(format!("No existe la nota {n}."));
+    }
+    let ruta = archivo_datos("notas_hechas.txt").ok_or("No encuentro dónde guardar.")?;
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(ruta)
+        .map_err(|e| e.to_string())?;
+    writeln!(f, "{n}").map_err(|e| e.to_string())
 }
 
 pub fn leer_notas() -> Vec<String> {
@@ -489,6 +517,47 @@ pub fn interpretar(original: &str, normal: &str) -> Option<Diario> {
             | "que tengo apuntado"
     ) {
         return Some(Diario::NotasVer);
+    }
+    if matches!(
+        t.as_str(),
+        "notas pendientes"
+            | "mis notas pendientes"
+            | "que tengo pendiente"
+            | "que me falta"
+            | "pendientes"
+            | "mis pendientes"
+    ) {
+        return Some(Diario::NotasPendientes);
+    }
+    // Buscar en las notas: «buscá en mis notas pan», «notas sobre pan».
+    if let Some(p) = n.iter().position(|w| *w == "notas") {
+        let busca =
+            matches!(n[0], "busca" | "buscame" | "buscar" | "encontra") || n.contains(&"sobre");
+        if busca || (n[0] == "notas" && matches!(n.get(1), Some(&"sobre" | &"de" | &"con"))) {
+            let ini = n[p + 1..]
+                .iter()
+                .position(|w| {
+                    !matches!(
+                        *w,
+                        "sobre" | "de" | "con" | "que" | "digan" | "menciones" | "el" | "la"
+                    )
+                })
+                .map_or(n.len(), |i| p + 1 + i);
+            let q = n[ini..].join(" ");
+            if !q.is_empty() {
+                return Some(Diario::NotasBuscar(q));
+            }
+        }
+    }
+    // Marcar una nota como hecha: «marcá la nota 2 como hecha», «tachá la 3».
+    if matches!(
+        n[0],
+        "marca" | "marcame" | "tacha" | "tachame" | "completa" | "termina" | "da"
+    ) && (n.contains(&"nota") || matches!(n[0], "tacha" | "tachame"))
+    {
+        if let Some(num) = n.iter().find_map(|w| w.parse::<usize>().ok()) {
+            return Some(Diario::NotaHecha(num));
+        }
     }
     // Anotar
     let k = match n[0] {
@@ -901,6 +970,21 @@ mod pruebas {
         );
         assert_eq!(d("mis notas"), Some(Diario::NotasVer));
         assert_eq!(d("anotá"), None);
+        assert_eq!(d("notas pendientes"), Some(Diario::NotasPendientes));
+        assert_eq!(
+            d("buscá en mis notas pan"),
+            Some(Diario::NotasBuscar("pan".into()))
+        );
+        assert_eq!(
+            d("notas sobre el viaje"),
+            Some(Diario::NotasBuscar("viaje".into()))
+        );
+        assert_eq!(d("marcá la nota 2 como hecha"), Some(Diario::NotaHecha(2)));
+        assert_eq!(d("tachá la 3"), Some(Diario::NotaHecha(3)));
+        assert_ne!(
+            d("buscá recetas en google"),
+            Some(Diario::NotasBuscar("recetas".into()))
+        );
     }
 
     #[test]

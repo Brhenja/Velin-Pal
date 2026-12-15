@@ -59,7 +59,12 @@ fn main() -> ExitCode {
         ultima_orden: None,
         ultima_identidad: None,
         cwd: Pal::<io::StdinLock<'static>, io::Stdout>::carpeta_inicial(),
+        ultimo_objeto: None,
+        chat: None,
     };
+    if pal.conversando {
+        pal.chat = abrir_chat();
+    }
 
     let resultado = if pal.conversando {
         pal.conversar()
@@ -99,15 +104,45 @@ struct Pal<E: BufRead, S: Write> {
     ultima_identidad: Option<&'static str>,
     /// La carpeta en la que está la sesión («andá a descargas»).
     cwd: PathBuf,
+    /// La última carpeta o archivo del que se habló («abrila», «cuánto pesa eso»).
+    ultimo_objeto: Option<PathBuf>,
+    /// Registro de esta conversación: `chat/chatN.log` en la carpeta de datos.
+    chat: Option<std::fs::File>,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
     fn decir(&mut self, texto: &str) -> io::Result<()> {
+        self.al_chat(texto);
         writeln!(self.salida, "{texto}")
+    }
+
+    /// Para lo que no debe quedar en el registro del chat (contraseñas, claves).
+    fn decir_privado(&mut self, texto: &str) -> io::Result<()> {
+        writeln!(self.salida, "{texto}")
+    }
+
+    /// Agrega una línea al registro del chat (tope de 5 MB por conversación).
+    fn al_chat(&mut self, texto: &str) {
+        if let Some(f) = &mut self.chat {
+            if f.metadata().map_or(true, |m| m.len() > 5_000_000) {
+                self.chat = None;
+                return;
+            }
+            let _ = writeln!(f, "{texto}");
+        }
     }
 
     /// `None` si se cerró la entrada.
     fn preguntar(&mut self, aviso: &str) -> io::Result<Option<String>> {
+        let r = self.preguntar_privado(aviso)?;
+        if let Some(t) = &r {
+            self.al_chat(&format!("{aviso}{t}"));
+        }
+        Ok(r)
+    }
+
+    /// Como `preguntar`, pero lo que se escribe no queda en el registro (claves).
+    fn preguntar_privado(&mut self, aviso: &str) -> io::Result<Option<String>> {
         write!(self.salida, "{aviso}")?;
         self.salida.flush()?;
         let mut linea = Vec::new();
@@ -178,6 +213,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "pensa" => return self.mostrar_pensamiento(resto),
             "apps" => return self.listar(resto),
             "api" => return self.api_comando(resto),
+            "reporte" if resto.is_empty() => return self.reporte(),
+            _ if normal.contains("linker") || normal.contains("link.exe") => {
+                return self.ayuda_linker();
+            }
             "ia" | "preguntar" | "pregunta" | "preguntale" if !resto.is_empty() => {
                 let pregunta = texto.trim().split_once(' ').map_or("", |p| p.1);
                 return self.saber_api(pregunta, true);
@@ -199,6 +238,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 }
             }
             _ => {}
+        }
+        if self.sobre_objeto(&normal)? {
+            return Ok(());
         }
         if let Some(a) = acciones::interpretar(texto.trim(), &normal) {
             if self.accion(a)? {
@@ -545,6 +587,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             }
         }
         let total = hallados.len();
+        for (i, r) in hallados.iter().enumerate() {
+            self.al_chat(&format!("  {}) {}", i + 1, r.display()));
+        }
         self.ultimos = hallados;
 
         if total == 0 {
@@ -780,7 +825,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 None => self.decir("No pude leer el reloj."),
             },
             // Si está muy segura de que no es un pedido, no insiste.
-            Intencion::Nada if seguridad >= 0.8 => self.decir("Eso no lo sé hacer."),
+            Intencion::Nada if seguridad >= 0.8 => {
+                self.no_entendida(texto);
+                self.decir("Eso no lo sé hacer.")
+            }
             Intencion::Nada => {
                 self.decir("Eso me parece que no lo sé hacer.")?;
                 self.ensenar(texto)
@@ -1034,7 +1082,58 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
+    /// Guarda la frase que no entendí, para el comando `reporte`.
+    fn no_entendida(&self, texto: &str) {
+        let Some(ruta) = archivo_datos("no_entendidas.txt") else {
+            return;
+        };
+        if let Some(d) = ruta.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let ahora = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(ruta)
+        {
+            let limpio: String = texto
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .take(300)
+                .collect();
+            let _ = writeln!(f, "{ahora}|{limpio}");
+        }
+    }
+
+    /// Las últimas frases que no entendí: sirven para saber qué enseñarle.
+    fn reporte(&mut self) -> io::Result<()> {
+        let texto = archivo_datos("no_entendidas.txt")
+            .and_then(|r| std::fs::read_to_string(r).ok())
+            .unwrap_or_default();
+        let frases: Vec<&str> = texto
+            .lines()
+            .filter_map(|l| l.split_once('|').map(|p| p.1))
+            .collect();
+        if frases.is_empty() {
+            return self.decir("No tengo frases sin entender guardadas. ¡Bien!");
+        }
+        let desde = frases.len().saturating_sub(20);
+        for (i, f) in frases.iter().enumerate().skip(desde) {
+            self.decir(&format!("  {:>3}  {f}", i + 1))?;
+        }
+        let donde = archivo_datos("no_entendidas.txt")
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        self.decir(&format!(
+            "{} frases en total. Archivo: {donde}\nPasame ese archivo y las uso para enseñarle a entender más.",
+            frases.len()
+        ))
+    }
+
     fn ensenar(&mut self, texto: &str) -> io::Result<()> {
+        self.no_entendida(texto);
         if !self.conversando {
             return self.decir("No entendí.");
         }
@@ -1147,6 +1246,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         self.decir("corregir       enseñarle de nuevo la última frase dudosa")?;
         self.decir("aprendido      lo que me enseñaste;  olvidar  quita lo último")?;
         self.decir("apps [texto]   aplicaciones que conozco;  indexar  acelera las búsquedas")?;
+        self.decir("reporte        frases que no entendí (para enseñarme)")?;
         self.decir("info / medir   datos del sistema y consumo;  salir  termina")
     }
 
@@ -1259,4 +1359,31 @@ fn expandir(texto: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Abre `chat/chatN.log` (N = el siguiente número libre). Nunca pisa uno existente.
+fn abrir_chat() -> Option<std::fs::File> {
+    let carpeta = archivo_datos("chat")?;
+    std::fs::create_dir_all(&carpeta).ok()?;
+    let mayor = std::fs::read_dir(&carpeta)
+        .ok()?
+        .filter_map(|e| {
+            let n = e.ok()?.file_name().to_string_lossy().into_owned();
+            n.strip_prefix("chat")?
+                .strip_suffix(".log")?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(0);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(carpeta.join(format!("chat{}.log", mayor + 1)))
+        .ok()?;
+    let ahora = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let _ = writeln!(f, "# conversación iniciada (unix {ahora})");
+    Some(f)
 }

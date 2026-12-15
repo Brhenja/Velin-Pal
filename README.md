@@ -15,6 +15,10 @@ Arranca al instante: no carga modelos de lenguaje ni enciclopedias.
 - **Día a día:** «anotá comprar pan» / «mis notas», «temporizador de 10 minutos»,
   «recordame en media hora de sacar la pizza», «generame una contraseña de 20»,
   «abrí youtube», «buscá recetas en google», «10 km en millas», «cuánto es 12 por 7».
+- **Seguimiento:** «abrila», «cuánto pesa eso», «entrá ahí», «qué hay adentro» se refieren a la última carpeta o archivo.
+- **Notas:** «anotá…», «mis notas», «notas pendientes», «buscá en mis notas pan», «marcá la nota 2 como hecha» (nada se borra).
+- **Registro del chat:** cada conversación queda en `chat/chatN.log` (carpeta de datos). Contraseñas y claves no se registran.
+- **`reporte`:** muestra las frases que no entendió, para enseñarle.
 - **Si falta un dato, lo pregunta** («ordená» → «¿qué carpeta querés ordenar?»).
 - **IA opcional con FreeLLMAPI:** `ia <pregunta>` pregunta directo; las preguntas generales
   sueltas piden confirmación antes de salir. «Haceme un proyecto de…» crea una carpeta nueva
