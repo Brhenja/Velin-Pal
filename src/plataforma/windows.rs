@@ -394,6 +394,7 @@ extern "system" {
 extern "system" {
     fn GetConsoleWindow() -> *mut c_void;
     fn GetCurrentThreadId() -> u32;
+    fn GetLastError() -> u32;
 }
 
 #[repr(C)]
@@ -413,6 +414,9 @@ const WM_HOTKEY: u32 = 0x0312;
 const WM_APP: u32 = 0x8000;
 static HILO_EN_ESPERA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Marca para que solo un aviso propio (y no cualquier mensaje) saque de la espera.
+const SENAL_AVISO: usize = 0x5645_4C49;
+
 /// Oculta la ventana y espera sin gastar CPU (bloqueada en `GetMessageW`) hasta que se
 /// toque Ctrl+Alt+V o salte un aviso. Después vuelve a mostrar la ventana.
 pub fn segundo_plano() -> Result<(), String> {
@@ -431,18 +435,27 @@ pub fn segundo_plano() -> Result<(), String> {
         HILO_EN_ESPERA.store(GetCurrentThreadId(), Ordering::SeqCst);
         ShowWindow(ventana, 0);
         let mut m: Mensaje = std::mem::zeroed();
-        loop {
+        let motivo: Result<(), String> = loop {
             let r = GetMessageW(&mut m, ptr::null_mut(), 0, 0);
-            if r <= 0 || m.tipo == WM_HOTKEY || m.tipo == WM_APP {
-                break;
+            if r < 0 {
+                break Err(format!("GetMessage falló (código {})", GetLastError()));
             }
-        }
+            if r == 0 {
+                break Err("Windows pidió cerrar el hilo (WM_QUIT)".into());
+            }
+            if m.tipo == WM_HOTKEY && m.w == 1 {
+                break Ok(());
+            }
+            if m.tipo == WM_APP && m.w == SENAL_AVISO {
+                break Ok(());
+            }
+        };
         HILO_EN_ESPERA.store(0, Ordering::SeqCst);
         UnregisterHotKey(ptr::null_mut(), 1);
         ShowWindow(ventana, 9);
         SetForegroundWindow(ventana);
+        motivo
     }
-    Ok(())
 }
 
 /// Saca a Velin Pal del segundo plano (lo usan los avisos). No hace nada si no está ahí.
@@ -451,6 +464,6 @@ pub fn despertar() {
     let hilo = HILO_EN_ESPERA.load(Ordering::SeqCst);
     if hilo != 0 {
         // SAFETY: solo manda un mensaje al hilo que espera.
-        unsafe { PostThreadMessageW(hilo, WM_APP, 0, 0) };
+        unsafe { PostThreadMessageW(hilo, WM_APP, SENAL_AVISO, 0) };
     }
 }
