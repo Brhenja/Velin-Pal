@@ -125,11 +125,21 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 let url = self
                     .preguntar(&format!("Dirección del servidor (Enter = {}): ", api::URL_PREDETERMINADA))?
                     .unwrap_or_default();
-                let url = if url.is_empty() { api::URL_PREDETERMINADA.to_string() } else { url };
+                // Si pegó la clave en lugar de la dirección, la tomo como clave.
+                let (url, clave_pegada) = if url.starts_with("freellmapi-") {
+                    (api::URL_PREDETERMINADA.to_string(), Some(url))
+                } else if url.is_empty() {
+                    (api::URL_PREDETERMINADA.to_string(), None)
+                } else {
+                    (url, None)
+                };
                 if let Err(e) = api::destino(&url) {
                     return self.decir(&e);
                 }
-                let clave = self.preguntar("Clave (freellmapi-...): ")?.unwrap_or_default();
+                let clave = match clave_pegada {
+                    Some(c) => c,
+                    None => self.preguntar("Clave (freellmapi-...): ")?.unwrap_or_default(),
+                };
                 if !api::clave_valida(&clave) {
                     return self.decir("La clave tiene caracteres raros o está vacía. No guardé nada.");
                 }

@@ -322,6 +322,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                     resumen.trim(),
                     if bien { "ok" } else { "con error" },
                 );
+                let salida = acciones::resumir(c, &salida).unwrap_or(salida);
                 let lineas: Vec<&str> = salida.lines().filter(|l| !l.trim().is_empty()).collect();
                 for l in lineas.iter().take(40) {
                     let corta: String = l.chars().take(160).collect();

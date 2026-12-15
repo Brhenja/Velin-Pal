@@ -284,3 +284,8 @@ pub fn mover_sin_pisar(desde: &Path, hacia: &Path) -> io::Result<()> {
     fs::hard_link(desde, hacia)?;
     fs::remove_file(desde)
 }
+
+/// Texto que sacó un programa de consola (en Linux ya viene en UTF-8).
+pub fn decodificar_consola(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}

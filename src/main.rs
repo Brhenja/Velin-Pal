@@ -145,6 +145,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn atender(&mut self, texto: &str) -> io::Result<()> {
+        let texto = &expandir(texto);
         let normal = normalizar(texto.trim());
         let (primera, resto) = normal.split_once(' ').unwrap_or((&normal, ""));
         match primera {
@@ -1208,4 +1209,18 @@ fn completar(texto: &str, intencion: Intencion) -> Option<Orden> {
         Intencion::Deshacer => Some(Orden::Deshacer(carpeta)),
         _ => None,
     }
+}
+
+/// Abreviaturas de chat: «q hay aqui» → «que hay aca».
+fn expandir(texto: &str) -> String {
+    texto
+        .split_whitespace()
+        .map(|w| match normalizar(w).as_str() {
+            "q" => "que",
+            "xq" | "pq" => "porque",
+            "aqui" | "aki" | "aca" => "aca",
+            _ => w,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }

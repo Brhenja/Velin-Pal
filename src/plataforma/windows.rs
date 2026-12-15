@@ -335,3 +335,47 @@ pub fn mover_sin_pisar(desde: &Path, hacia: &Path) -> io::Result<()> {
         Err(io::Error::last_os_error())
     }
 }
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetOEMCP() -> u32;
+    fn MultiByteToWideChar(
+        pagina: u32,
+        banderas: u32,
+        origen: *const u8,
+        largo: i32,
+        destino: *mut u16,
+        capacidad: i32,
+    ) -> i32;
+}
+
+/// Texto que sacó un programa de consola: Windows lo escribe en la página de códigos
+/// OEM (850 en Argentina), no en UTF-8.
+pub fn decodificar_consola(bytes: &[u8]) -> String {
+    if bytes.is_empty() || bytes.len() > 1_000_000 {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let largo = bytes.len() as i32;
+    // SAFETY: `bytes` es válido para `largo` bytes; `ancho` tiene capacidad para el resultado
+    // que Windows dijo que necesita.
+    unsafe {
+        let pagina = GetOEMCP();
+        let necesita = MultiByteToWideChar(pagina, 0, bytes.as_ptr(), largo, ptr::null_mut(), 0);
+        if necesita <= 0 {
+            return String::from_utf8_lossy(bytes).into_owned();
+        }
+        let mut ancho = vec![0u16; necesita as usize];
+        let n = MultiByteToWideChar(
+            pagina,
+            0,
+            bytes.as_ptr(),
+            largo,
+            ancho.as_mut_ptr(),
+            necesita,
+        );
+        if n <= 0 {
+            return String::from_utf8_lossy(bytes).into_owned();
+        }
+        String::from_utf16_lossy(&ancho[..n as usize])
+    }
+}

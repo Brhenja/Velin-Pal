@@ -93,6 +93,22 @@ fn destino(original: &[&str], normales: &[&str]) -> Option<Destino> {
         return None;
     }
     let texto = n.join(" ");
+    // «desca» → Descargas: un comienzo de al menos 4 letras del nombre de una carpeta conocida.
+    let texto = if texto.chars().count() >= 4 && !texto.contains(' ') {
+        [
+            "descargas",
+            "escritorio",
+            "documentos",
+            "imagenes",
+            "musica",
+            "videos",
+        ]
+        .iter()
+        .find(|c| c.starts_with(texto.as_str()))
+        .map_or(texto, |c| (*c).to_string())
+    } else {
+        texto
+    };
     let carpeta = match texto.as_str() {
         "personal" | "casa" | "home" | "inicio" | "carpeta personal" => Some(Carpeta::Personal),
         "escritorio" | "desktop" => Some(Carpeta::Escritorio),
@@ -307,12 +323,24 @@ pub fn interpretar(original: &str, normal: &str) -> Option<Accion> {
         n[0],
         "crea" | "crear" | "creame" | "hace" | "haceme" | "nueva" | "nuevo" | "genera" | "generame"
     ) {
-        let k = n.iter().position(|w| {
+        let mut k = n.iter().position(|w| {
             matches!(
                 *w,
                 "carpeta" | "directorio" | "archivo" | "documento" | "txt"
             )
         });
+        // «crea asd.txt con el texto hola»: sin decir «archivo», pero con extensión.
+        if k.is_none() {
+            k = (1..o.len())
+                .find(|&i| {
+                    o[i].rsplit_once('.').is_some_and(|(b, e)| {
+                        !b.is_empty()
+                            && (1..=5).contains(&e.len())
+                            && e.chars().all(|c| c.is_ascii_alphanumeric())
+                    })
+                })
+                .map(|i| i - 1);
+        }
         if let Some(k) = k {
             let es_carpeta = matches!(n[k], "carpeta" | "directorio");
             let mut ini = k + 1;
@@ -585,16 +613,50 @@ pub fn correr(c: &Cmd, tope: Duration) -> Result<(String, bool), String> {
     if let Some(mut p) = hijo.stdout.take() {
         let mut b = Vec::new();
         let _ = p.by_ref().take(200_000).read_to_end(&mut b);
-        salida.push_str(&String::from_utf8_lossy(&b));
+        salida.push_str(&crate::plataforma::decodificar_consola(&b));
     }
     if salida.trim().is_empty() {
         if let Some(mut p) = hijo.stderr.take() {
             let mut b = Vec::new();
             let _ = p.by_ref().take(20_000).read_to_end(&mut b);
-            salida.push_str(&String::from_utf8_lossy(&b));
+            salida.push_str(&crate::plataforma::decodificar_consola(&b));
         }
     }
     Ok((salida, estado.success()))
+}
+
+/// Formatea en claro la salida cruda de wmic (Windows): bytes y KB se leen mal.
+pub fn resumir(c: &Cmd, salida: &str) -> Option<String> {
+    let gb = |x: f64| format!("{:.1}", x / 1e9).replace('.', ",");
+    match c {
+        Cmd::Disco if salida.contains("FreeSpace") => {
+            let mut r = Vec::new();
+            for l in salida.lines().skip(1) {
+                let p: Vec<&str> = l.split_whitespace().collect();
+                if let [u, libre, total] = p[..] {
+                    if let (Ok(l), Ok(t)) = (libre.parse::<f64>(), total.parse::<f64>()) {
+                        r.push(format!("{u} {} GB libres de {} GB", gb(l), gb(t)));
+                    }
+                }
+            }
+            (!r.is_empty()).then(|| r.join("\n"))
+        }
+        Cmd::Memoria if salida.contains("FreePhysicalMemory") => {
+            let p: Vec<f64> = salida
+                .lines()
+                .nth(1)?
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            let [libre, total] = p[..] else { return None };
+            Some(format!(
+                "Memoria libre: {} GB de {} GB",
+                gb(libre * 1024.0),
+                gb(total * 1024.0)
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// Carpetas donde no se crea nada (ni se pisa): las del sistema.
@@ -986,6 +1048,31 @@ mod pruebas {
         assert!(es_de_sistema(Path::new("/")));
         assert!(!es_de_sistema(Path::new("/home/ana/fotos")));
         assert!(!es_de_sistema(Path::new("C:\\Users\\Ana\\Documentos")));
+    }
+
+    #[test]
+    fn resume_wmic_y_acepta_abreviaturas() {
+        let d = "Caption  FreeSpace     Size\nC:       346297237504  446298058752\n";
+        assert_eq!(
+            resumir(&Cmd::Disco, d).unwrap(),
+            "C: 346,3 GB libres de 446,3 GB"
+        );
+        let m = "FreePhysicalMemory  TotalVisibleMemorySize\n2955908             4068776\n";
+        assert_eq!(
+            resumir(&Cmd::Memoria, m).unwrap(),
+            "Memoria libre: 3,0 GB de 4,2 GB"
+        );
+        assert_eq!(
+            a("metete en desca"),
+            Some(Accion::Ir(Destino::Carpeta(Carpeta::Descargas)))
+        );
+        assert_eq!(
+            a("crea asd.txt con el texto hola mundo"),
+            Some(Accion::CrearArchivo {
+                nombre: "asd.txt".into(),
+                texto: Some("hola mundo".into())
+            })
+        );
     }
 
     #[test]
