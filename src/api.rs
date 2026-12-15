@@ -151,7 +151,7 @@ pub fn apagar() -> Result<(), String> {
 
 pub fn pedido_json(sistema: &str, usuario: &str, tope_tokens: u32) -> String {
     format!(
-        "{{\"model\":\"auto\",\"max_tokens\":{tope_tokens},\"temperature\":0.3,\"messages\":[\
+        "{{\"model\":\"auto:smart\",\"max_tokens\":{tope_tokens},\"temperature\":0.3,\"messages\":[\
          {{\"role\":\"system\",\"content\":{}}},{{\"role\":\"user\",\"content\":{}}}]}}",
         json::cadena(sistema),
         json::cadena(usuario)
@@ -211,6 +211,21 @@ pub fn cuerpo_http(crudo: &[u8]) -> Result<(u16, Option<String>, Vec<u8>), Strin
     Ok((estado, via, salida))
 }
 
+/// Algunos modelos devuelven su razonamiento entre `<think>…</think>`: se descarta.
+pub fn sin_razonamiento(t: &str) -> String {
+    let mut s = t.to_string();
+    while let Some(a) = s.find("<think>") {
+        match s[a..].find("</think>") {
+            Some(f) => s.replace_range(a..a + f + "</think>".len(), ""),
+            None => {
+                s.truncate(a);
+                break;
+            }
+        }
+    }
+    s.trim().to_string()
+}
+
 pub fn texto_de_respuesta(cuerpo: &str) -> Result<String, String> {
     let j = json::leer(cuerpo).ok_or("La respuesta no es JSON válido.")?;
     if let Some(e) = j.campo("error") {
@@ -226,7 +241,7 @@ pub fn texto_de_respuesta(cuerpo: &str) -> Result<String, String> {
         .and_then(|c| c.campo("message"))
         .and_then(|m| m.campo("content"))
         .and_then(Json::texto)
-        .map(|t| t.trim().to_string())
+        .map(sin_razonamiento)
         .filter(|t| !t.is_empty())
         .ok_or_else(|| "La API contestó vacío.".into())
 }
@@ -487,6 +502,8 @@ mod pruebas {
         let (_, _, c) = cuerpo_http(trozos.as_bytes()).unwrap();
         assert_eq!(c, cuerpo.as_bytes());
         assert!(cuerpo_http(b"HTTP/1.1 200 OK").is_err());
+        assert_eq!(sin_razonamiento("<think>hmm</think>\nHola"), "Hola");
+        assert_eq!(sin_razonamiento("Hola <think>sin cierre"), "Hola");
         assert!(texto_de_respuesta(r#"{"error":{"message":"sin cupo"}}"#).is_err());
     }
 
@@ -494,7 +511,7 @@ mod pruebas {
     fn el_pedido_es_json_valido() {
         let p = pedido_json("sis \"x\"", "hola\nmundo", 300);
         let j = json::leer(&p).unwrap();
-        assert_eq!(j.campo("model").and_then(Json::texto), Some("auto"));
+        assert_eq!(j.campo("model").and_then(Json::texto), Some("auto:smart"));
         assert_eq!(
             j.campo("messages")
                 .and_then(|m| m.elemento(1))
