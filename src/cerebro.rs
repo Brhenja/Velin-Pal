@@ -28,10 +28,22 @@ pub enum Intencion {
     Animo,
     Saber,
     Nada,
+    Ir,
+    Listar,
+    Pesar,
+    CarpetaNueva,
+    ArchivoNuevo,
+    Sistema,
+    Donde,
+    Proyecto,
+    Nota,
+    Temporizador,
+    Clave,
+    Web,
 }
 
 /// En el mismo orden que `modelo::CLASES`.
-pub const TODAS: [(Intencion, &str); 19] = [
+pub const TODAS: [(Intencion, &str); 31] = [
     (Intencion::Abrir, "abrir"),
     (Intencion::Buscar, "buscar"),
     (Intencion::Ordenar, "ordenar"),
@@ -51,6 +63,18 @@ pub const TODAS: [(Intencion, &str); 19] = [
     (Intencion::Animo, "animo"),
     (Intencion::Saber, "saber"),
     (Intencion::Nada, "nada"),
+    (Intencion::Ir, "ir"),
+    (Intencion::Listar, "listar"),
+    (Intencion::Pesar, "pesar"),
+    (Intencion::CarpetaNueva, "carpeta_nueva"),
+    (Intencion::ArchivoNuevo, "archivo_nuevo"),
+    (Intencion::Sistema, "sistema"),
+    (Intencion::Donde, "donde"),
+    (Intencion::Proyecto, "proyecto"),
+    (Intencion::Nota, "nota"),
+    (Intencion::Temporizador, "temporizador"),
+    (Intencion::Clave, "clave"),
+    (Intencion::Web, "web"),
 ];
 
 const MODELO: &[u8] = include_bytes!("modelo.bin");

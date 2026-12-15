@@ -2,23 +2,24 @@
 //! neuronal propia que aprende de las correcciones.
 
 mod acciones;
+mod api;
 mod apps;
 mod buscar;
 mod calculo;
 mod cerebro;
 mod charla;
 mod corrector;
+mod diario;
+mod extras;
 mod hacer;
 mod hechos;
-mod lenguaje;
+mod json;
 mod modelo;
 mod orden;
 mod ordenar;
 mod plan;
 mod plataforma;
-mod sintonia;
 mod verdad;
-mod wikipedia;
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -26,13 +27,8 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use cerebro::{Cerebro, Intencion};
-use lenguaje::Lenguaje;
+use diario::Diario;
 use orden::{normalizar, Carpeta, Orden, Tipo};
-use wikipedia::Wikipedia;
-
-/// Puntaje mínimo de un artículo para contestar con él una pregunta que no era
-/// claramente de Wikipedia (los buenos pasan de 40; los casuales, de 10 a 20).
-const UMBRAL_WIKIPEDIA: f32 = 40.0;
 
 /// Por debajo de esta seguridad, o con poca ventaja sobre la segunda opción,
 /// pregunta en vez de proponer.
@@ -51,12 +47,6 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    if let Some(codigo) = sintonia::correr(&argumentos) {
-        return codigo;
-    }
-    if let Some(codigo) = herramientas_lenguaje(&argumentos) {
-        return codigo;
-    }
     let memoria = plataforma::carpeta_datos().map(|c| c.join("aprendido.txt"));
     let mut pal = Pal {
         cerebro: Cerebro::nuevo(memoria),
@@ -67,14 +57,8 @@ fn main() -> ExitCode {
         ultima: None,
         ultimos: Vec::new(),
         ultima_orden: None,
-        wiki: None,
-        lenguaje: None,
-        sesion: None,
-        ultimo_saber: false,
-        ultimo_articulo: None,
         ultima_identidad: None,
         cwd: Pal::<io::StdinLock<'static>, io::Stdout>::carpeta_inicial(),
-        charla_ia: std::env::var_os("VELIN_CHARLA").is_some(),
     };
 
     let resultado = if pal.conversando {
@@ -94,107 +78,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// Empieza con una palabra de pregunta y tiene al menos tres palabras.
-fn es_pregunta_factual(texto: &str) -> bool {
-    let n = normalizar(texto);
-    let p: Vec<&str> = n.split_whitespace().collect();
-    p.len() >= 3
-        && matches!(
-            p[0].trim_start_matches('¿'),
-            "que"
-                | "quien"
-                | "quienes"
-                | "cual"
-                | "cuales"
-                | "cuando"
-                | "donde"
-                | "como"
-                | "porque"
-                | "por"
-                | "cuanto"
-                | "cuantos"
-                | "cuantas"
-                | "para"
-        )
-}
-
-/// El comienzo de un texto, cortado en un punto si se puede.
-fn resumen_corto(texto: &str, maximo: usize) -> String {
-    if texto.chars().count() <= maximo {
-        return texto.to_string();
-    }
-    let corte: String = texto.chars().take(maximo).collect();
-    match corte.rfind(". ") {
-        Some(i) if i > maximo / 3 => corte[..=i].to_string(),
-        _ => format!("{corte}…"),
-    }
-}
-
-/// Comandos para verificar el motor de lenguaje contra la referencia (los usa el CI):
-///   lm-ids <lenguaje.bin> <texto>             → ids de tokens separados por coma
-///   lm-voraz <lenguaje.bin> <sistema> <pregunta> <n> → respuesta sin azar ni penalización
-fn herramientas_lenguaje(a: &[String]) -> Option<ExitCode> {
-    let comando = a.first()?.as_str();
-    if !matches!(comando, "lm-ids" | "lm-voraz") || a.len() < 3 {
-        return None;
-    }
-    let modelo = match Lenguaje::abrir(Path::new(&a[1])) {
-        Ok(mut m) => {
-            // Para comparar con la referencia se usan las cuentas sin pérdida.
-            let exacto = std::env::var_os("VELIN_EXACTO").is_some();
-            m.exacto(exacto);
-            m.completo(exacto);
-            m
-        }
-        Err(e) => {
-            eprintln!("No pude abrir {}: {e}", a[1]);
-            return Some(ExitCode::FAILURE);
-        }
-    };
-    if comando == "lm-ids" {
-        let ids: Vec<String> = modelo.codificar(&a[2]).iter().map(u32::to_string).collect();
-        println!("{}", ids.join(","));
-    } else if a.len() == 5 {
-        let n = a[4].parse().unwrap_or(16);
-        let mut salida = io::stdout();
-        let _ = modelo.responder(&a[2], &a[3], n, 1.0, &mut |t| {
-            let _ = write!(salida, "{t}");
-        });
-        println!();
-    }
-    Some(ExitCode::SUCCESS)
-}
-
-/// `lenguaje.bin` en la carpeta de datos o al lado del programa.
-fn ruta_lenguaje() -> Option<PathBuf> {
-    // `lenguaje-q4.bin` (4 bits) pesa casi la mitad y lee menos memoria; se usa si es
-    // el único, o si se pide con la variable VELIN_Q4=1.
-    let nombres: [&str; 2] = if std::env::var_os("VELIN_Q4").is_some() {
-        ["lenguaje-q4.bin", "lenguaje.bin"]
-    } else {
-        ["lenguaje.bin", "lenguaje-q4.bin"]
-    };
-    let exe = std::env::current_exe().ok();
-    nombres.iter().find_map(|n| {
-        let al_lado = exe.as_ref().and_then(|e| e.parent().map(|c| c.join(n)));
-        [archivo_datos(n), al_lado]
-            .into_iter()
-            .flatten()
-            .find(|r| r.is_file())
-    })
-}
-
-/// `wikipedia.bin` en la carpeta de datos o al lado del programa.
-fn ruta_wikipedia() -> Option<PathBuf> {
-    let al_lado = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|c| c.join("wikipedia.bin")));
-    [archivo_datos("wikipedia.bin"), al_lado]
-        .into_iter()
-        .flatten()
-        .find(|r| r.is_file())
-}
-
 fn archivo_datos(nombre: &str) -> Option<PathBuf> {
     plataforma::carpeta_datos().map(|c| c.join(nombre))
 }
@@ -212,23 +95,10 @@ struct Pal<E: BufRead, S: Write> {
     ultimos: Vec<PathBuf>,
     /// Lo último que se hizo, para «de nuevo» y «y el escritorio?».
     ultima_orden: Option<Orden>,
-    /// Se abre la primera vez que hace falta.
-    wiki: Option<Wikipedia>,
-    /// El modelo de lenguaje, si está `lenguaje.bin`; se carga la primera vez.
-    lenguaje: Option<Lenguaje>,
-    /// La charla en curso con el modelo (lo que ya leyó no se repite).
-    sesion: Option<lenguaje::Sesion>,
-    /// La última respuesta vino de Wikipedia: las preguntas cortas siguen ese tema.
-    ultimo_saber: bool,
-    /// Título y comienzo del último artículo de Wikipedia con el que se respondió.
-    ultimo_articulo: Option<(String, String)>,
     /// Lo último que dije sobre qué soy (para «¿seguro?»).
     ultima_identidad: Option<&'static str>,
     /// La carpeta en la que está la sesión («andá a descargas»).
     cwd: PathBuf,
-    /// Con `true` el modelo de lenguaje también charla y redacta; con `false` solo
-    /// interpreta pedidos raros (con confirmación). Por defecto, `false`.
-    charla_ia: bool,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -283,25 +153,12 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             }
             "pensa" => return self.mostrar_pensamiento(resto),
             "apps" => return self.listar(resto),
+            "api" => return self.api_comando(resto),
             "indexar" if resto.is_empty() => return self.indexar(),
             "aprendido" if resto.is_empty() => return self.aprendido(),
             "olvidar" if resto.is_empty() => return self.olvidar(None),
             "olvidar" if resto.parse::<usize>().is_ok() => {
                 return self.olvidar(resto.parse().ok());
-            }
-            "wiki" | "wikipedia" if !resto.is_empty() => {
-                return self.saber(resto, false, 0.0).map(|_| ())
-            }
-            "ia" | "charla" if !resto.is_empty() => {
-                return self.charlar(texto.trim().split_once(' ').map_or("", |p| p.1))
-            }
-            "modo" if resto == "charla" || resto == "acciones" => {
-                self.charla_ia = resto == "charla";
-                return self.decir(if self.charla_ia {
-                    "Modo charla: el modelo de lenguaje también conversa y redacta (más lento)."
-                } else {
-                    "Modo acciones: el modelo solo me ayuda a entender pedidos raros."
-                });
             }
             "corregir" if resto.is_empty() => {
                 return match self.ultima.clone() {
@@ -316,6 +173,12 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 return Ok(());
             }
         }
+        if let Some(d) = diario::interpretar(texto.trim(), &normal) {
+            return self.diario(d);
+        }
+        if let Some(r) = diario::convertir(&normal) {
+            return self.decir(&r);
+        }
         if let Some(respuesta) = calculo::responder(&normal) {
             return self.decir(&respuesta);
         }
@@ -326,7 +189,6 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             return self.decir(&r);
         }
         if let Some(r) = verdad::identidad(&normal) {
-            self.ultimo_saber = false;
             self.ultima_identidad = Some(r);
             return self.decir(r);
         }
@@ -455,7 +317,6 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn ejecutar(&mut self, orden: Orden) -> io::Result<()> {
-        self.ultimo_saber = false;
         if matches!(
             orden,
             Orden::Ordenar(_)
@@ -855,90 +716,10 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
     /// Las reglas no alcanzaron: opina la red neuronal.
     fn adivinar(&mut self, texto: &str) -> io::Result<()> {
-        // Si quien habla afirma algo con fechas o cifras sobre el tema de recién, se
-        // contrasta con el artículo en vez de dar la razón.
-        if self.ultimo_saber {
-            if let Some((titulo, intro)) = &self.ultimo_articulo {
-                match verdad::contrasta(texto, intro) {
-                    Some(verdad::Veredicto::Coincide) => {
-                        let m =
-                            format!("Sí, eso coincide con lo que dice Wikipedia sobre «{titulo}».");
-                        return self.decir(&m);
-                    }
-                    Some(verdad::Veredicto::NoCoincide) => {
-                        let m = format!(
-                            "No, eso no coincide con Wikipedia. Sobre «{titulo}» dice: {}",
-                            resumen_corto(intro, 260)
-                        );
-                        return self.decir(&m);
-                    }
-                    Some(verdad::Veredicto::NoSe(c)) => {
-                        let m = format!(
-                            "Eso no lo puedo confirmar: el texto de Wikipedia que tengo sobre «{titulo}» no trae {c}. No lo doy por cierto."
-                        );
-                        return self.decir(&m);
-                    }
-                    None => {}
-                }
-            }
-        }
         let opciones = self.cerebro.pensar(texto);
         let (intencion, seguridad) = opciones[0];
-        // Con modelo de lenguaje, todo lo que es charla lo contesta él.
-        let es_charla = matches!(
-            intencion,
-            Intencion::Saludo
-                | Intencion::Estado
-                | Intencion::Gracias
-                | Intencion::Despedida
-                | Intencion::Identidad
-                | Intencion::Queja
-                | Intencion::Internet
-                | Intencion::Animo
-                | Intencion::Nada
-        );
-        let hay_lenguaje = self.charla_ia && ruta_lenguaje().is_some();
-        let corta = texto.split_whitespace().count() <= 5;
-        // Una pregunta de las de «qué/por qué/cómo…» se prueba primero con Wikipedia;
-        // si no hay un artículo que calce bien, la contesta la charla.
-        let no_factual = matches!(
-            intencion,
-            Intencion::Estado
-                | Intencion::Saludo
-                | Intencion::Identidad
-                | Intencion::Gracias
-                | Intencion::Despedida
-                | Intencion::Queja
-                | Intencion::Animo
-                | Intencion::Hora
-                | Intencion::Fecha
-                | Intencion::Calculo
-                | Intencion::Capacidades
-                | Intencion::Chiste
-                | Intencion::Abrir
-                | Intencion::Buscar
-                | Intencion::Ordenar
-                | Intencion::Deshacer
-        );
-        if hay_lenguaje
-            && !no_factual
-            && es_pregunta_factual(texto)
-            && !(self.ultimo_saber
-                && corta
-                && !normalizar(texto).starts_with("que es ")
-                && !normalizar(texto).starts_with("quien es "))
-            && self.saber(texto, true, UMBRAL_WIKIPEDIA)?
-        {
-            return Ok(());
-        }
-        if es_charla && hay_lenguaje {
-            self.ultimo_saber = false;
-            return self.charlar(texto);
-        }
-        // «¿y cuándo nació?» después de una respuesta de Wikipedia: sigue el tema.
-        if hay_lenguaje && self.ultimo_saber && corta && intencion == Intencion::Saber {
-            return self.seguir_tema(texto);
-        }
+        let ventaja = seguridad - opciones.get(1).map_or(0.0, |o| o.1);
+
         // La red no entiende negaciones: ante un «no ...» no propone acciones.
         let es_accion = matches!(
             intencion,
@@ -947,35 +728,13 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         if es_accion && normalizar(texto).split_whitespace().next() == Some("no") {
             return self.decir("Perfecto, no hago nada.");
         }
-
-        // Si no se entiende y hay con quién hablar, se habla en vez de preguntar.
-        let dudosa = seguridad < SEGURIDAD_MINIMA
-            || seguridad - opciones.get(1).map_or(0.0, |o| o.1) < VENTAJA_MINIMA;
-        if hay_lenguaje && dudosa {
-            return self.charlar(texto);
-        }
-        let ventaja = seguridad - opciones.get(1).map_or(0.0, |o| o.1);
         if seguridad < SEGURIDAD_MINIMA || ventaja < VENTAJA_MINIMA {
-            // Último recurso antes de pedir que me enseñen: el modelo elige qué
-            // querías hacer, y el código arma y valida la orden.
-            if self.interpretar_con_modelo(texto)? {
-                return Ok(());
-            }
             return self.ensenar(texto);
-        }
-
-        // Si la red dice «abrir/buscar/ordenar» pero las reglas no entendieron el pedido,
-        // el modelo elige entre las acciones de la lista (y se confirma).
-        if es_accion && self.interpretar_con_modelo(texto)? {
-            return Ok(());
         }
 
         match intencion {
             Intencion::Capacidades => self.ayuda(),
-            Intencion::Saber => {
-                let con = self.charla_ia;
-                self.saber(texto, con, 0.0).map(|_| ())
-            }
+            Intencion::Saber => self.saber_api(texto),
             Intencion::Calculo => self.decir(
                 "Esa cuenta no la pude resolver. Probá así: «cuánto es 12 por 7», \
                  «raíz cuadrada de 144», «el 20 % de 300», «2 elevado a 10».",
@@ -988,13 +747,30 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 Some(f) => self.decir(&charla::fecha(&f)),
                 None => self.decir("No pude leer el reloj."),
             },
-            // Sin pedido reconocible: si hay modelo de lenguaje, se charla.
-            Intencion::Nada if ruta_lenguaje().is_some() && seguridad >= 0.5 => self.charlar(texto),
             // Si está muy segura de que no es un pedido, no insiste.
             Intencion::Nada if seguridad >= 0.8 => self.decir("Eso no lo sé hacer."),
             Intencion::Nada => {
                 self.decir("Eso me parece que no lo sé hacer.")?;
                 self.ensenar(texto)
+            }
+            Intencion::Ir
+            | Intencion::Listar
+            | Intencion::Pesar
+            | Intencion::CarpetaNueva
+            | Intencion::ArchivoNuevo
+            | Intencion::Sistema
+            | Intencion::Donde
+            | Intencion::Nota
+            | Intencion::Temporizador
+            | Intencion::Clave
+            | Intencion::Web
+            | Intencion::Proyecto => self.rellenar(texto, intencion),
+            accion
+                if es_accion
+                    && completar(texto, accion).is_none()
+                    && accion != Intencion::Deshacer =>
+            {
+                self.rellenar(texto, accion)
             }
             accion if es_accion => {
                 let verbo = match accion {
@@ -1030,274 +806,200 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
-    /// Abre el modelo de lenguaje si todavía no se abrió. `false` si no se puede.
-    fn cargar_lenguaje(&mut self) -> io::Result<bool> {
-        if self.lenguaje.is_none() {
-            let Some(ruta) = ruta_lenguaje() else {
-                return Ok(false);
-            };
-            self.decir("(Cargando el modelo de lenguaje; la primera vez tarda un poco...)")?;
-            self.salida.flush()?;
-            match Lenguaje::abrir(&ruta) {
-                Ok(mut l) => {
-                    if let Some(dir) = plataforma::carpeta_datos() {
-                        l.con_cache(dir.join("cache"));
+    /// Corre una frase por las reglas. Si ninguna la entiende, lo dice (no vuelve a la red).
+    fn por_reglas(&mut self, frase: &str) -> io::Result<()> {
+        let normal = normalizar(frase.trim());
+        if let Some(a) = acciones::interpretar(frase.trim(), &normal) {
+            if self.accion(a)? {
+                return Ok(());
+            }
+        }
+        if let Some(d) = diario::interpretar(frase.trim(), &normal) {
+            return self.diario(d);
+        }
+        match orden::interpretar(frase) {
+            Orden::Desconocida => self.decir(&format!(
+                "No pude con «{}». Probá escribirlo completo, por ejemplo «andá a descargas».",
+                frase.trim()
+            )),
+            o => self.ejecutar(o),
+        }
+    }
+
+    /// Si falta el dato, lo pregunta; después arma una frase que las reglas entienden.
+    fn con_dato(&mut self, dato: &str, pregunta: &str, prefijo: &str) -> io::Result<()> {
+        let mut dato = dato.to_string();
+        if dato.is_empty() {
+            if !self.conversando {
+                return self.decir(pregunta.trim_end());
+            }
+            dato = self.preguntar(pregunta)?.unwrap_or_default();
+            if dato.trim().is_empty() {
+                return self.decir("Lo dejo ahí.");
+            }
+        }
+        self.por_reglas(&format!("{prefijo} {dato}"))
+    }
+
+    /// Una intención clara, pero quizá sin el dato que hace falta: se lo pide.
+    fn rellenar(&mut self, texto: &str, intencion: Intencion) -> io::Result<()> {
+        let nombre = acciones::nombre_en(texto);
+        let normal = normalizar(texto);
+        let tiene = |xs: &[&str]| {
+            normal
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| xs.contains(&w))
+        };
+        match intencion {
+            Intencion::Ir => self.con_dato(
+                &nombre,
+                "¿A qué carpeta querés ir? (descargas, escritorio, un nombre...) ",
+                "anda a",
+            ),
+            Intencion::Listar if nombre.is_empty() => self.por_reglas("que hay aca"),
+            Intencion::Listar => self.por_reglas(&format!("que hay en {nombre}")),
+            Intencion::Pesar if nombre.is_empty() => self.por_reglas("cuanto pesa esta carpeta"),
+            Intencion::Pesar => self.por_reglas(&format!("cuanto pesa {nombre}")),
+            Intencion::CarpetaNueva => self.con_dato(
+                &nombre,
+                "¿Cómo se va a llamar la carpeta? ",
+                "crea una carpeta",
+            ),
+            Intencion::ArchivoNuevo => self.con_dato(
+                &nombre,
+                "¿Cómo se llama el archivo? (ej: notas.txt) ",
+                "crea un archivo",
+            ),
+            Intencion::Donde => self.por_reglas("donde estoy"),
+            Intencion::Abrir => self.con_dato(&nombre, "¿Qué querés abrir? ", "abri"),
+            Intencion::Buscar => self.con_dato(&nombre, "¿Qué querés buscar? ", "busca"),
+            Intencion::Ordenar => self.con_dato(
+                &nombre,
+                "¿Qué carpeta querés ordenar? (descargas, escritorio, documentos...) ",
+                "ordena",
+            ),
+            Intencion::Sistema => {
+                let frase = |t: &dyn Fn(&[&str]) -> bool| {
+                    if t(&["ip", "red", "wifi", "internet"]) {
+                        Some("mi ip")
+                    } else if t(&["disco", "espacio", "almacenamiento"]) {
+                        Some("espacio libre")
+                    } else if t(&["ram", "memoria"]) {
+                        Some("ram libre")
+                    } else if t(&["proceso", "procesos", "corriendo", "tareas"]) {
+                        Some("procesos")
+                    } else if t(&["sistema", "windows", "linux", "version"]) {
+                        Some("version del sistema")
+                    } else if t(&["usuario", "quien"]) {
+                        Some("quien soy")
+                    } else if t(&["nombre", "compu", "pc", "equipo", "hostname"]) {
+                        Some("como se llama mi compu")
+                    } else {
+                        None
                     }
-                    self.lenguaje = Some(l);
+                };
+                if let Some(f) = frase(&tiene) {
+                    return self.por_reglas(f);
                 }
-                Err(e) => {
-                    self.decir(&format!("No pude abrir el modelo de lenguaje: {e}"))?;
-                    return Ok(false);
+                if !self.conversando {
+                    return self.decir("Decime qué querés ver: ip, disco, memoria, procesos, sistema, usuario o nombre.");
+                }
+                let r = self
+                    .preguntar(
+                        "¿Qué querés ver? ip, disco, memoria, procesos, sistema, usuario, nombre: ",
+                    )?
+                    .map(|r| normalizar(&r))
+                    .unwrap_or_default();
+                let tiene2 = |xs: &[&str]| {
+                    r.split(|c: char| !c.is_alphanumeric())
+                        .any(|w| xs.contains(&w))
+                };
+                match frase(&tiene2) {
+                    Some(f) => self.por_reglas(f),
+                    None => self.decir("Eso no lo tengo. Lo dejo ahí."),
                 }
             }
-        }
-        Ok(self.lenguaje.is_some())
-    }
-
-    /// Pide una respuesta al modelo de lenguaje y la muestra a medida que sale.
-    /// `None` si no está el modelo o falló (ya se avisó).
-    fn generar(&mut self, sistema: &str, pregunta: &str, max: usize) -> io::Result<Option<String>> {
-        if !self.cargar_lenguaje()? {
-            return Ok(None);
-        }
-        let Some(modelo) = self.lenguaje.as_ref() else {
-            return Ok(None);
-        };
-        // Si la charla ya es muy larga, se empieza de nuevo.
-        if self.sesion.as_ref().is_none_or(|s| s.pos > 1400) {
-            self.sesion = Some(modelo.nueva_sesion());
-        }
-        let Some(sesion) = self.sesion.as_mut() else {
-            return Ok(None);
-        };
-        let salida = &mut self.salida;
-        let inicio = Instant::now();
-        let resultado = modelo.turno(sesion, sistema, pregunta, max, 1.1, &mut |t| {
-            let _ = write!(salida, "{t}");
-            let _ = salida.flush();
-        });
-        writeln!(self.salida)?;
-        if let Ok(t) = &resultado {
-            self.decir(&format!(
-                "({} caracteres en {:.1} s)",
-                t.chars().count(),
-                inicio.elapsed().as_secs_f64()
-            ))?;
-        }
-        match resultado {
-            Ok(t) if !t.trim().is_empty() => Ok(Some(t)),
-            Ok(_) => Ok(None),
-            Err(e) => {
-                self.decir(&format!("No pude generar la respuesta: {e}"))?;
-                Ok(None)
-            }
-        }
-    }
-
-    /// Cómo se presenta y se comporta el modelo en toda la charla.
-    fn sistema(&self) -> String {
-        let con = charla::nombre().map_or(String::new(), |n| {
-            format!(" Con quien hablás se llama {n}.")
-        });
-        format!(
-            "Sos Velin Pal, un asistente de escritorio que corre sin internet en la computadora \
-             de quien te habla.{con} Respondé siempre en español rioplatense, aunque te escriban en otro idioma, de forma amable y breve \
-             (máximo tres oraciones). No inventes datos: si no sabés algo, decilo. Si quien te habla \
-             afirma algo que no sabés si es cierto, no lo des por cierto. Cuando te pasen \
-             un texto de Wikipedia, respondé usando solo ese texto. En este modo no podés abrir \
-             ni modificar nada."
-        )
-    }
-
-    /// El modelo de lenguaje elige una de las acciones de una lista (una letra);
-    /// la frase la arma el código y la ejecuta solo si el usuario confirma.
-    /// `true` si se encargó del pedido.
-    fn interpretar_con_modelo(&mut self, texto: &str) -> io::Result<bool> {
-        if !self.conversando || ruta_lenguaje().is_none() || !self.cargar_lenguaje()? {
-            return Ok(false);
-        }
-        let Some(modelo) = self.lenguaje.as_ref() else {
-            return Ok(false);
-        };
-        // Sesión aparte: esto no entra en la charla.
-        let mut sesion = modelo.nueva_sesion();
-        let Ok(probas) = modelo.elegir(
-            &mut sesion,
-            acciones::SISTEMA_ELEGIR,
-            &acciones::pregunta_de_opciones(texto),
-            acciones::LETRAS,
-        ) else {
-            return Ok(false);
-        };
-        let (mejor, p) = probas
-            .iter()
-            .copied()
-            .enumerate()
-            .fold((0, 0.0f32), |a, (i, x)| if x > a.1 { (i, x) } else { a });
-        if std::env::var_os("VELIN_DEBUG").is_some() {
-            eprintln!("[modelo] {probas:.2?}");
-        }
-        if p < 0.5 {
-            return Ok(false);
-        }
-        let Some(frase) = acciones::frase_para(mejor, texto) else {
-            return Ok(false);
-        };
-        let normal = normalizar(&frase);
-        let entendible = acciones::interpretar(&frase, &normal).is_some()
-            || orden::interpretar(&frase) != Orden::Desconocida;
-        if !entendible {
-            return Ok(false);
-        }
-        if !self.si(&format!("¿Quisiste decir «{frase}»? (s/n) "))? {
-            return Ok(false);
-        }
-        self.atender(&frase)?;
-        Ok(true)
-    }
-
-    /// Una pregunta corta sobre el tema de recién: el modelo responde viendo el
-    /// texto de Wikipedia, para no inventar.
-    fn seguir_tema(&mut self, texto: &str) -> io::Result<()> {
-        let Some((titulo, intro)) = self.ultimo_articulo.clone() else {
-            return self.charlar(texto);
-        };
-        let consulta = format!(
-            "Texto de Wikipedia sobre «{titulo}»: {}\nPregunta: {}\nRespondé solo con lo que dice \
-             ese texto; si no lo dice, contestá que ahí no figura.",
-            resumen_corto(&intro, 320),
-            texto.trim()
-        );
-        let sistema = self.sistema();
-        self.generar(&sistema, &consulta, 120)?;
-        Ok(())
-    }
-
-    /// Conversación libre con el modelo de lenguaje.
-    fn charlar(&mut self, texto: &str) -> io::Result<()> {
-        if ruta_lenguaje().is_none() {
-            return self.decir(
-                "Para charlar de cualquier cosa necesito el archivo lenguaje.bin \
-                 (se baja una sola vez de https://github.com/Brhenja/Velin-Pal/releases).",
-            );
-        }
-        // Texto sin sentido (teclazos): el modelo se pone a inventar, mejor decirlo.
-        if self.cargar_lenguaje()?
-            && self
-                .lenguaje
-                .as_ref()
-                .is_some_and(|m| m.parece_ruido(texto))
-        {
-            self.ultimo_saber = false;
-            return self.decir("No te entendí. ¿Me lo decís de otra forma?");
-        }
-        let sistema = self.sistema();
-        self.generar(&sistema, texto, 120)?;
-        Ok(())
-    }
-
-    /// Responde con la introducción del artículo de Wikipedia que mejor calza.
-    /// Con `umbral` > 0 solo responde si el artículo calza bien; si no, devuelve
-    /// `false` sin decir nada (para probar con preguntas que quizá no son de Wikipedia).
-    fn saber(&mut self, pregunta: &str, con_lenguaje: bool, umbral: f32) -> io::Result<bool> {
-        let callado = umbral > 0.0;
-        if self.wiki.is_none() {
-            let Some(ruta) = ruta_wikipedia() else {
-                if callado {
-                    return Ok(false);
-                }
-                if con_lenguaje && ruta_lenguaje().is_some() {
-                    self.charlar(pregunta)?;
-                    return Ok(true);
-                }
-                self.decir(&format!(
-                    "Para responder eso necesito el archivo wikipedia.bin (se baja una sola vez de \
-                     https://github.com/Brhenja/Velin-Pal/releases). Ponelo en: {}",
-                    plataforma::carpeta_datos().map_or("(carpeta de datos)".into(), |c| c.display().to_string())
-                ))?;
-                return Ok(true);
-            };
-            match Wikipedia::abrir(&ruta) {
-                Ok(w) => self.wiki = Some(w),
-                Err(e) => {
-                    if !callado {
-                        self.decir(&format!("No pude abrir {}: {e}", ruta.display()))?;
+            Intencion::Nota => {
+                let directa = texto
+                    .split_once(':')
+                    .and_then(|(_, t)| diario::limpiar_nota(t));
+                let nota = match directa {
+                    Some(n) => n,
+                    None if !self.conversando => {
+                        return self.decir("Decime qué anoto: «anotá comprar pan».")
                     }
-                    return Ok(!callado);
+                    None => match self
+                        .preguntar("¿Qué anoto? ")?
+                        .and_then(|r| diario::limpiar_nota(&r))
+                    {
+                        Some(n) => n,
+                        None => return self.decir("Lo dejo ahí."),
+                    },
+                };
+                self.diario(Diario::NotaNueva(nota))
+            }
+            Intencion::Temporizador => {
+                let segundos = match diario::tiempo(&normal) {
+                    Some((s, _)) => s,
+                    None if !self.conversando => {
+                        return self.decir("Decime de cuánto: «temporizador de 10 minutos».")
+                    }
+                    None => {
+                        let r = self
+                            .preguntar("¿De cuánto tiempo? (ej: 10 minutos, media hora) ")?
+                            .unwrap_or_default();
+                        match diario::tiempo(&normalizar(&r)) {
+                            Some((s, _)) => s,
+                            None => return self.decir("No entendí el tiempo. Lo dejo ahí."),
+                        }
+                    }
+                };
+                if segundos > diario::MAX_SEGUNDOS {
+                    return self.decir("El máximo es 24 horas.");
+                }
+                self.diario(Diario::Temporizador {
+                    segundos,
+                    aviso: "Se cumplió el tiempo".into(),
+                })
+            }
+            Intencion::Clave => {
+                let frase = format!("generame una contraseña {texto}");
+                match diario::interpretar(&frase, &normalizar(&frase)) {
+                    Some(d) => self.diario(d),
+                    None => self.diario(Diario::Clave {
+                        largo: 16,
+                        numeros: false,
+                        simbolos: true,
+                    }),
                 }
             }
-        }
-        let tema = wikipedia::tema(pregunta);
-        let Some(wiki) = self.wiki.as_mut() else {
-            return Ok(false);
-        };
-        let inicio = Instant::now();
-        let resultados = match wiki.buscar(&tema, 3, normalizar(pregunta).starts_with("quien")) {
-            Ok(r) => r,
-            Err(e) => {
-                if !callado {
-                    self.decir(&format!("Se rompió la lectura de Wikipedia: {e}"))?;
+            Intencion::Web => {
+                if !self.conversando {
+                    return self.decir(
+                        "Decime el sitio o qué buscar: «abrí youtube», «buscá recetas en google».",
+                    );
                 }
-                return Ok(!callado);
+                let r = self
+                    .preguntar("¿Qué sitio querés abrir, o qué querés buscar? ")?
+                    .unwrap_or_default();
+                if r.trim().is_empty() {
+                    return self.decir("Lo dejo ahí.");
+                }
+                let abrir = format!("abri {r}");
+                match diario::interpretar(&abrir, &normalizar(&abrir)) {
+                    Some(d) => self.diario(d),
+                    None => {
+                        let b = format!("busca en google {r}");
+                        match diario::interpretar(&b, &normalizar(&b)) {
+                            Some(d) => self.diario(d),
+                            None => self.decir("No pude armar eso."),
+                        }
+                    }
+                }
             }
-        };
-        let ms = inicio.elapsed().as_secs_f64() * 1000.0;
-        if std::env::var_os("VELIN_DEBUG").is_some() {
-            for a in &resultados {
-                eprintln!("[wiki] {:.1} {}", a.puntaje, a.titulo);
-            }
+            Intencion::Proyecto => self.proyecto(texto),
+            _ => Ok(()),
         }
-        let Some(primero) = resultados.first().filter(|a| a.puntaje >= umbral) else {
-            if !callado {
-                self.decir(&format!("No encontré nada sobre «{tema}» en Wikipedia."))?;
-            }
-            return Ok(!callado);
-        };
-        self.ultimo_saber = true;
-        let (titulo, intro) = (primero.titulo.clone(), primero.intro.clone());
-        self.ultimo_articulo = Some((titulo.clone(), intro.clone()));
-        // Una definición de un artículo que se llama justo así se responde con su
-        // texto: es instantáneo y no puede inventar nada.
-        let n = normalizar(pregunta);
-        let es_definicion = [
-            "que es ",
-            "que son ",
-            "quien es ",
-            "quien fue ",
-            "quienes fueron ",
-            "quienes son ",
-            "que fue ",
-        ]
-        .iter()
-        .any(|p| n.starts_with(p));
-        if es_definicion && primero.puntaje >= 100.0 {
-            self.decir(&format!("{titulo}: {}", resumen_corto(&intro, 420)))?;
-            self.decir("(Texto de Wikipedia, CC BY-SA.)")?;
-            return Ok(true);
-        }
-        let otros: Vec<String> = resultados[1..].iter().map(|a| a.titulo.clone()).collect();
-        if con_lenguaje && ruta_lenguaje().is_some() {
-            let breve = resumen_corto(&intro, 320);
-            let consulta = format!(
-                "Respondé usando solo este texto de Wikipedia («{titulo}»), en dos oraciones; \
-                 si no alcanza, decilo.\nTexto: {breve}\nPregunta: {}",
-                pregunta.trim()
-            );
-            let sistema = self.sistema();
-            if self.generar(&sistema, &consulta, 160)?.is_some() {
-                self.decir(&format!("(Fuente: Wikipedia, «{titulo}». Respuesta armada por el modelo: puede fallar.)"))?;
-                return Ok(true);
-            }
-        }
-        self.decir(&format!("Wikipedia · {titulo}"))?;
-        self.decir(&intro)?;
-        if !otros.is_empty() {
-            self.decir(&format!("(También podría ser: {}.)", otros.join(", ")))?;
-        }
-        self.decir(&format!(
-            "(Buscado en {ms:.0} ms. Texto de Wikipedia, licencia CC BY-SA.)"
-        ))?;
-        Ok(true)
     }
 
     fn ensenar(&mut self, texto: &str) -> io::Result<()> {
@@ -1391,25 +1093,24 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     fn ayuda(&mut self) -> io::Result<()> {
-        self.decir("Manejo tu compu: abro programas, carpetas y archivos; busco; ordeno; creo carpetas y archivos nuevos;")?;
-        self.decir("voy a carpetas, listo, y te digo cuánto pesa algo. Nunca borro ni piso nada.")?;
-        self.decir("Probá: «andá a descargas», «qué hay acá», «cuánto pesa esta carpeta», «subí un nivel»,")?;
-        self.decir("«dónde estoy», «creá una carpeta Fotos», «creá un archivo notas.txt con el texto hola»,")?;
-        self.decir("«abrí notas.txt», «mi ip», «espacio libre», «procesos», «ping a google.com».")?;
-        self.decir("Probá: «abrí paint», «buscá el zip de mods», «ordená el escritorio»,")?;
-        self.decir("«deshacé», «y descargas?», «de nuevo», «cuánto es 12 por 7»,")?;
-        self.decir("«raíz cuadrada de 144», «contame un chiste», «me llamo ...»,")?;
-        self.decir("«qué es una red neuronal», «quién fue San Martín» (con wikipedia.bin).")?;
-        self.decir("Si hablás de otra forma, intento adivinar y aprendo de tu respuesta.")?;
-        self.decir("modo charla|acciones  activa o apaga la charla con el modelo de lenguaje")?;
+        self.decir("Manejo tu compu y te ayudo en el día a día. Nunca borro ni piso nada.")?;
+        self.decir(
+            "Carpetas:  «andá a descargas», «subí un nivel», «dónde estoy», «qué hay acá»,",
+        )?;
+        self.decir("           «cuánto pesa esta carpeta», «creá una carpeta Fotos», «ordená el escritorio»")?;
+        self.decir("Archivos:  «creá un archivo notas.txt con el texto hola», «abrí notas.txt», «buscá el zip de mods»")?;
+        self.decir("Programas: «abrí paint», «abrí la calculadora»")?;
+        self.decir("Sistema:   «mi ip», «espacio libre», «ram libre», «procesos», «cómo se llama mi compu»")?;
+        self.decir("Día a día: «anotá comprar pan», «mis notas», «temporizador de 10 minutos»,")?;
+        self.decir("           «recordame en media hora de sacar la pizza», «generame una contraseña de 20»,")?;
+        self.decir("           «abrí youtube», «buscá recetas en google», «10 km en millas», «cuánto es 12 por 7»")?;
+        self.decir("Con IA (opcional, por FreeLLMAPI): preguntas generales y «haceme un proyecto de una página web».")?;
+        self.decir("api            conectar o probar FreeLLMAPI")?;
         self.decir("pensa <frase>  muestra qué opina la red neuronal")?;
         self.decir("corregir       enseñarle de nuevo la última frase dudosa")?;
         self.decir("aprendido      lo que me enseñaste;  olvidar  quita lo último")?;
-        self.decir("apps [texto]   aplicaciones que conozco")?;
-        self.decir("indexar        acelera las búsquedas")?;
-        self.decir("info           datos del sistema y dónde guardo todo")?;
-        self.decir("medir          RAM, CPU y tiempo de este proceso")?;
-        self.decir("salir          termina")
+        self.decir("apps [texto]   aplicaciones que conozco;  indexar  acelera las búsquedas")?;
+        self.decir("info / medir   datos del sistema y consumo;  salir  termina")
     }
 
     fn info(&mut self) -> io::Result<()> {
@@ -1426,24 +1127,6 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
         if let Some(carpeta) = plataforma::carpeta_datos() {
             self.decir(&format!("Guardo todo en: {}", carpeta.display()))?;
-        }
-        match ruta_lenguaje() {
-            Some(r) => self.decir(&format!("Modelo de lenguaje: {}", r.display()))?,
-            None => self.decir("Modelo de lenguaje: no está (lenguaje.bin)")?,
-        }
-        match ruta_wikipedia() {
-            Some(r) => match Wikipedia::abrir(&r) {
-                Ok(w) => self.decir(&format!(
-                    "Wikipedia: {} artículos ({})",
-                    w.cantidad(),
-                    r.display()
-                ))?,
-                Err(e) => self.decir(&format!(
-                    "Wikipedia: {} no se puede abrir: {e}",
-                    r.display()
-                ))?,
-            },
-            None => self.decir("Wikipedia: no está (wikipedia.bin)")?,
         }
         Ok(())
     }

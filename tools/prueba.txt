@@ -9,8 +9,8 @@ abrir|abri powershell
 abrir|abri velin launcher
 abrir|necesito la calculadora un segundo
 abrir|prendeme el navegador
-abrir|quiero entrar a mis documentos
-abrir|llevame a la carpeta de musica
+ir|quiero entrar a mis documentos
+ir|llevame a la carpeta de musica
 abrir|me abrís el bloc de notas?
 abrir|arrancá el discord
 abrir|mostrame el escritorio
@@ -105,7 +105,7 @@ internet|cuáles son las noticias
 internet|poneme música
 internet|mandale un whatsapp a mi mamá
 internet|quién ganó el partido
-internet|ponete a buscar en google recetas
+web|ponete a buscar en google recetas
 internet|que temperatura hace afuera
 internet|recordame algo a las 5
 hora|que hora es
@@ -224,3 +224,116 @@ saber|decime quien descubrio america
 saber|donde nacio Borges
 saber|para que sirve un transistor
 saber|cuanto mide el everest
+# --- acciones sobre la compu (escritas a mano) ---
+ir|metete en la carpeta de fotos
+ir|quiero ir a descargas
+ir|cambiate a documentos
+ir|entra a la carpeta de trabajo
+ir|andá a mis imagenes
+ir|vamos a la carpeta de musica
+ir|subí una carpeta
+ir|volve a la carpeta de antes
+ir|ir a c:\users
+ir|llevame al escritorio
+ir|anda a la carpeta facultad
+ir|entrá en videos
+ir|cd proyectos
+ir|andate a descargas porfa
+ir|necesito entrar a la carpeta de cuentas
+listar|que hay en esta carpeta
+listar|mostrame lo que hay aca
+listar|listame los archivos
+listar|que archivos tengo en descargas
+listar|ver el contenido de documentos
+listar|decime que hay en el escritorio
+listar|mostrame las carpetas que hay
+listar|ls
+listar|que tiene adentro la carpeta de fotos
+listar|quiero ver los archivos de aca
+listar|que cosas tengo aca
+listar|lista todo
+pesar|cuanto pesa la carpeta de descargas
+pesar|cuanto ocupa informe.pdf
+pesar|decime el tamaño de mis documentos
+pesar|que tan grande es esta carpeta
+pesar|cuantos gigas ocupa la carpeta de videos
+pesar|cuanto espacio usa el escritorio
+pesar|quiero saber cuanto pesa el instalador
+pesar|cuanto pesa todo esto
+pesar|medime la carpeta de fotos
+pesar|cuanto ocupa el archivo de cuentas
+carpeta_nueva|creame una carpeta que se llame fotos viejas
+carpeta_nueva|hacé una carpeta nueva para las cuentas
+carpeta_nueva|quiero crear una carpeta llamada trabajo
+carpeta_nueva|nueva carpeta facultad
+carpeta_nueva|armame un directorio para los mods
+carpeta_nueva|crea la carpeta backup
+carpeta_nueva|necesito una carpeta para las fotos del viaje
+carpeta_nueva|mkdir proyectos
+carpeta_nueva|haceme una carpeta
+archivo_nuevo|creame un archivo notas.txt
+archivo_nuevo|hacé un archivo de texto llamado ideas
+archivo_nuevo|crea un archivo lista.txt con el texto leche y pan
+archivo_nuevo|quiero un archivo nuevo para mis tareas
+archivo_nuevo|nuevo archivo borrador.txt
+archivo_nuevo|armame un txt con mis compras
+archivo_nuevo|crea el archivo readme.txt
+archivo_nuevo|haceme un documento de texto
+sistema|cual es mi ip
+sistema|cuanto espacio libre me queda
+sistema|cuanta ram estoy usando
+sistema|que programas estan consumiendo mas
+sistema|que version de windows tengo
+sistema|quien soy en esta compu
+sistema|fijate si hay internet
+sistema|ping a google.com
+sistema|cual es mi direccion de red
+sistema|como estoy de espacio en el disco
+sistema|mostrame los procesos
+sistema|tasklist
+sistema|estoy corto de memoria
+sistema|me quedo sin lugar en el disco
+donde|en que carpeta estoy
+donde|decime en que directorio estoy
+donde|donde me encuentro
+donde|cual es la ruta actual
+donde|pwd
+proyecto|haceme un proyecto de una calculadora en python
+proyecto|armame una pagina web de mi banda
+proyecto|generame un programa que sume dos numeros
+proyecto|quiero hacer un juego de snake en javascript
+proyecto|crea un proyecto de lista de tareas
+proyecto|escribime un script en bash que renombre archivos
+proyecto|necesito una app de notas
+proyecto|programame un tateti
+proyecto|hacé un proyecto de una tienda online en html
+nota|anotá comprar leche
+nota|anotame que tengo que llamar al medico
+nota|guarda una nota que diga pagar la luz
+nota|mostrame mis notas
+nota|que tengo anotado
+nota|no me dejes olvidar el cumple de mama
+nota|tomame nota reunion el lunes
+nota|apuntá sacar turno
+temporizador|avisame en 10 minutos
+temporizador|poneme un timer de 5 minutos
+temporizador|recordame en 30 minutos que saque la pizza
+temporizador|temporizador de 2 horas
+temporizador|despertame en 20 minutos
+temporizador|alarma en 15 minutos
+temporizador|avisame en media hora
+temporizador|cuenta regresiva de 90 segundos
+clave|generame una contraseña
+clave|necesito una contraseña segura de 16 caracteres
+clave|dame un password
+clave|haceme una clave fuerte
+clave|genera un pin de 6 digitos
+web|abri youtube
+web|buscá en google recetas de milanesa
+web|entra a gmail
+web|googlea el clima de manana
+web|abrime la pagina de mercadolibre
+web|busca en internet como instalar linux
+web|abri https://github.com
+web|quiero entrar a netflix
+web|buscame en youtube musica relajante

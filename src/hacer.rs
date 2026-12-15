@@ -41,7 +41,6 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
     /// Ejecuta la acción. `false` si no era para esta carpeta (para seguir con el camino normal).
     pub fn accion(&mut self, a: Accion) -> io::Result<bool> {
-        self.ultimo_saber = false;
         match a {
             Accion::Donde => {
                 let m = format!("Estás en {}", self.cwd.display());
@@ -57,7 +56,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             Accion::ComandoDesconocido => self.decir(
                 "No ejecuto texto libre como comando: es una regla de seguridad. Puedo correr estos, \
                  que son de lectura: «mi ip», «espacio libre», «ram libre», «procesos», \
-                 «versión del sistema», «quién soy» y «ping a <sitio>».",
+                 «versión del sistema», «quién soy», «cómo se llama mi compu» y «ping a <sitio>».",
             )?,
         }
         Ok(true)

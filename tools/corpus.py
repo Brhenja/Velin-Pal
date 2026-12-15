@@ -46,10 +46,10 @@ def num():
 def abrir():
     v = pick(["abri", "abre", "abrime", "abrir", "abrí", "abrime el", "lanza", "lanzá", "ejecuta",
               "ejecutá", "arranca", "arrancá", "inicia", "iniciá", "prende", "prendé", "pone",
-              "poneme", "mostrame", "llevame a", "anda a", "andá a", "entra a", "entrá a",
+              "poneme", "mostrame",
               "quiero abrir", "necesito abrir", "quiero usar", "quiero ver", "podes abrir",
               "podrias abrir", "me abris", "me abrís", "dale abri", "abrime por favor",
-              "necesito el", "quiero entrar a", "tenes que abrir", "puedes abrir", "abre el",
+              "necesito el", "tenes que abrir", "puedes abrir", "abre el",
               "abri el", "abrí la", "abrime la", "quiero jugar a", "arrancame", "abrime que lo necesito"])
     if R.random() < 0.6:
         o = pick(APPS)
@@ -345,12 +345,206 @@ def nada():
                  "cuidame al perro", "regalame un auto", "arreglame el auto", "llevame al aeropuerto", "pintame la pared",
                  "limpiame la casa", "cortame el pelo", "enseñame a bailar", "hacete cargo", "compra pan"])
 
+# ------------------------------------------------------------------ acciones sobre la compu
+SUBCARPETAS = ["fotos", "trabajo", "facultad", "musica vieja", "cuentas", "backup", "proyectos", "juegos", "mods",
+               "tareas", "cv", "apuntes", "planos", "vacaciones", "mis cosas", "cursos", "ingles", "programas",
+               "recetas", "facturas", "fotos 2024", "viejo", "nuevo", "varios", "pendientes", "informes", "clases",
+               "peliculas", "series", "libros", "curriculum", "papeles", "tramites", "regalos", "mudanza"]
+RUTAS = ["c:\\users", "c:\\", "d:\\", "/home", "/tmp", "/mnt", "..", "~", "c:\\users\\pablo\\documentos", "/home/ana/fotos"]
+ARCHIVOS = ["notas.txt", "lista.txt", "tareas.txt", "ideas.txt", "diario.txt", "cuentas.csv", "resumen.txt",
+            "readme.txt", "todo.txt", "borrador.txt", "informe.txt", "apuntes.txt", "datos.csv", "compras.txt",
+            "agenda.txt", "recordatorios.txt", "presupuesto.txt", "pendientes.txt"]
+EXISTENTES = ["informe.pdf", "foto.jpg", "video.mp4", "la pelicula", "el instalador", "el juego", "mis fotos",
+              "la carpeta de descargas", "descargas", "el escritorio", "documentos", "mis documentos", "musica",
+              "videos", "imagenes", "la carpeta de fotos", "el archivo de cuentas", "tesis.docx", "backup.zip",
+              "el disco", "esta carpeta", "esto", "todo esto", "la carpeta de trabajo", "curriculum.pdf", "setup.exe"]
+TEXTOS = ["hola mundo", "leche y pan", "llamar a juan", "esto es una prueba", "comprar yerba", "reunion a las 5",
+          "lista de compras", "ideas para el viernes", "no olvidarme del cumple", "la clave del wifi"]
+
+def destino_carpeta():
+    return pick(SUBCARPETAS + CARPETAS + SUBCARPETAS + RUTAS[:6])
+
+def ir():
+    t = R.random()
+    if t < 0.08:
+        return pick(["subi", "subi un nivel", "subí un nivel", "subir un nivel", "volve atras", "volvé a la carpeta anterior",
+                     "atras", "carpeta de arriba", "anda para atras", "anda a la carpeta de arriba", "sali de esta carpeta",
+                     "subime una carpeta", "subi una carpeta", "cd ..", "volve a la carpeta anterior", "quiero subir un nivel",
+                     "ir a la carpeta superior", "retrocede una carpeta", "anda un nivel mas arriba"])
+    v = pick(["anda a", "andá a", "ve a", "andate a", "ir a", "quiero ir a", "necesito ir a", "llevame a", "llevame hasta",
+              "metete en", "meteme en", "entra a", "entrá a", "entra en", "entrar a", "cambia a", "cambiá a", "cambiate a",
+              "movete a", "pasate a", "salta a", "posicionate en", "cd", "cd a", "cambia de carpeta a", "anda a la carpeta",
+              "entra a la carpeta", "ir a la carpeta", "quiero entrar a", "entrame a", "ingresa a", "ingresá a", "voy a",
+              "vamos a", "quiero estar en", "ubicate en", "dirigite a", "anda hasta", "andá hasta la carpeta", "pasame a",
+              "cambiame a", "movete hasta", "metete en la carpeta", "entra a la carpeta de", "dale anda a"])
+    d = destino_carpeta()
+    if R.random() < 0.18:
+        d = f"la carpeta {d}"
+    return f"{v} {d}"
+
+def listar():
+    c = pick(CARPETAS + SUBCARPETAS)
+    return pick(["que hay aca", "que hay acá", "que hay en esta carpeta", f"que hay en {c}", "mostrame los archivos",
+                 "mostrame que hay", "lista los archivos", f"listame {c}", f"lista lo que hay en {c}", "ver archivos",
+                 f"ver contenido de {c}", "que archivos tengo", f"que archivos hay en {c}", f"que tiene {c}",
+                 f"que tiene adentro {c}", f"que contiene {c}", "mostrame todo lo que hay aca", f"cuales son los archivos de {c}",
+                 "dir", "ls", "ls -la", "contenido", "listar", "ver carpeta", f"que cosas hay en {c}",
+                 f"que hay adentro de {c}", f"mostrame {c} por dentro", "listame todo", "mostrame los archivos de aca",
+                 "que tengo aca", "que tengo en esta carpeta", "decime que hay aca", "quiero ver los archivos",
+                 "quiero ver que hay en esta carpeta", f"listame los archivos de {c}", "mostrame el contenido",
+                 "mostrame las carpetas", "que carpetas hay", "que archivos hay", "listame las carpetas",
+                 f"ver que hay en {c}", f"echale un ojo a {c}", f"mostrame lo que hay en {c}", "lista todo lo que hay"])
+
+def pesar():
+    x = pick(EXISTENTES)
+    return pick([f"cuanto pesa {x}", f"cuánto pesa {x}", f"cuanto ocupa {x}", f"cuánto espacio ocupa {x}",
+                 f"cuanto pesan {x}", f"tamaño de {x}", f"el tamaño de {x}", f"que tamaño tiene {x}",
+                 f"que tan grande es {x}", f"que tan pesado es {x}", f"cuantos mb pesa {x}", f"cuantos gigas ocupa {x}",
+                 f"decime cuanto pesa {x}", f"quiero saber cuanto pesa {x}", f"necesito saber el tamaño de {x}",
+                 f"me decis cuanto pesa {x}", f"medime {x}", f"peso de {x}", f"cuanta memoria ocupa {x}",
+                 f"cuanto espacio usa {x}", f"cuanto espacio gasta {x}", "cuanto pesa todo esto", "cuanto pesa esta carpeta",
+                 "cuanto pesa esto", "cuanto ocupa esta carpeta", "cuanto pesa", "cuanto ocupa", "tamaño",
+                 f"cuanto pesa el archivo {x}", f"cuanto mide {x}", f"calcula el tamaño de {x}", f"cuanto espacio ocupa la carpeta {x}"])
+
+def carpeta_nueva():
+    n = pick(SUBCARPETAS)
+    return pick([f"crea una carpeta {n}", f"creá una carpeta {n}", f"creame una carpeta {n}", f"crear carpeta {n}",
+                 f"hace una carpeta {n}", f"hacé una carpeta {n}", f"haceme una carpeta {n}", f"nueva carpeta {n}",
+                 f"nueva carpeta llamada {n}", f"arma una carpeta {n}", f"armame una carpeta {n}",
+                 f"quiero una carpeta nueva {n}", f"necesito crear una carpeta {n}", f"mkdir {n}",
+                 f"crea un directorio {n}", f"creame un directorio llamado {n}", f"genera una carpeta {n}",
+                 f"agrega una carpeta {n}", f"pone una carpeta {n}", f"creá una carpeta que se llame {n}",
+                 "quiero crear una carpeta", "crea una carpeta", "nueva carpeta", "hace una carpeta nueva",
+                 "armame un directorio", f"creame la carpeta {n}", f"crea la carpeta {n} aca", f"necesito una carpeta para {n}",
+                 f"haceme una carpeta para {n}", "crear una carpeta nueva", "quiero hacer una carpeta"])
+
+def archivo_nuevo():
+    a = pick(ARCHIVOS)
+    t = pick(TEXTOS)
+    return pick([f"crea un archivo {a}", f"creá un archivo {a}", f"creame un archivo {a}", f"crear archivo {a}",
+                 f"hace un archivo {a}", f"haceme un archivo de texto {a}", f"nuevo archivo {a}", f"nuevo documento {a}",
+                 f"crea un documento de texto {a}", f"armame un archivo {a}", f"touch {a}", f"genera un archivo {a}",
+                 f"crea un txt {a}", "quiero crear un archivo", f"creá un archivo con el texto {t}",
+                 f"crea un archivo {a} con el texto {t}", f"escribi un archivo {a} que diga {t}",
+                 f"guarda este texto en un archivo {a}", f"hacé un txt llamado {a}", f"crea un archivo vacio {a}",
+                 "archivo nuevo", "nuevo archivo de texto", f"creame el archivo {a} con {t}", "crea un archivo de texto",
+                 f"necesito un archivo {a}", f"quiero un archivo nuevo {a}", f"crea el archivo {a} aca"])
+
+def sistema():
+    return pick(["mi ip", "cual es mi ip", "que ip tengo", "decime mi ip", "ver mi ip", "mi direccion ip", "ipconfig",
+                 "cual es mi direccion ip", "mostrame mi ip", "quiero saber mi ip", "info de red", "datos de la red",
+                 "ip de la pc", "a que red estoy conectado",
+                 "espacio libre", "cuanto espacio libre tengo", "cuanto espacio me queda", "cuanto disco me queda",
+                 "espacio en disco", "como estoy de espacio", "cuanto espacio tiene el disco", "estoy corto de espacio",
+                 "me quedo sin espacio", "queda lugar en el disco", "cuanto lugar me queda", "uso del disco",
+                 "mostrame los discos", "df", "cuanto espacio hay",
+                 "ram libre", "cuanta ram libre tengo", "cuanta ram tengo", "cuanta memoria libre hay", "uso de memoria",
+                 "como esta la memoria", "memoria libre", "cuanta memoria estoy usando", "free", "estoy corto de ram",
+                 "cuanta memoria queda",
+                 "procesos", "que procesos hay", "que esta corriendo", "que programas estan corriendo",
+                 "que esta consumiendo", "que consume mas ram", "que programa gasta mas", "lista de procesos", "tasklist",
+                 "ps", "mostrame los procesos", "que esta abierto", "que esta usando la compu",
+                 "version del sistema", "que sistema tengo", "version de windows", "que version de windows tengo",
+                 "que windows tengo", "version de linux", "que sistema operativo tengo", "uname", "info del sistema",
+                 "datos del sistema",
+                 "quien soy", "mi usuario", "con que usuario estoy", "whoami", "nombre de usuario",
+                 "ping a google.com", "hace ping a google.com", "ping google.com", "probame la conexion",
+                 "tengo internet", "anda internet", "fijate si hay internet", "hay conexion",
+                 "probar conexion a internet", "fijate si anda la red", "nombre de la pc", "como se llama mi compu"])
+
+def donde():
+    return pick(["donde estoy", "en que carpeta estoy", "en donde estoy", "cual es la carpeta actual", "ruta actual",
+                 "directorio actual", "pwd", "en que directorio estoy", "en que lugar estoy", "carpeta actual",
+                 "que carpeta es esta", "decime donde estoy", "cual es mi ruta", "donde me encuentro", "en que ruta estoy",
+                 "dime en que carpeta estoy", "mostrame la ruta actual", "mi ubicacion actual", "en que parte estoy",
+                 "cual es la ruta de esta carpeta"])
+
+PROYECTOS = ["una calculadora", "un juego de adivinar numeros", "una lista de tareas", "una pagina de portfolio",
+             "un conversor de unidades", "un tateti", "una agenda", "un blog", "un contador de palabras",
+             "un organizador de archivos", "un reloj", "un cronometro", "un juego de snake", "un sistema de notas",
+             "un chat", "una tienda online", "un generador de contraseñas", "un bot de discord", "una web de recetas",
+             "una pagina de mi banda", "un sistema de stock", "un reproductor de musica", "un juego de memoria"]
+LENGUAJES = ["python", "javascript", "rust", "c", "html", "java", "go", "bash", "c++", "powershell", "node", "php"]
+QUES = ["sume dos numeros", "ordene una lista", "cuente palabras de un archivo", "descargue una pagina",
+        "renombre archivos", "genere numeros al azar", "calcule el promedio", "muestre la hora",
+        "convierta celsius a fahrenheit", "busque archivos duplicados", "lea un csv", "mande un mail"]
+
+def proyecto():
+    p = pick(PROYECTOS)
+    l = pick(LENGUAJES)
+    q = pick(QUES)
+    return pick([f"hace un proyecto de {p}", f"haceme un proyecto de {p}", f"crea un proyecto de {p}",
+                 f"creame un proyecto de {p}", f"armame un proyecto de {p}", f"quiero un proyecto de {p}",
+                 f"necesito un proyecto de {p}", f"generame un programa que {q}", f"hace un programa que {q}",
+                 f"escribime un programa en {l} que {q}", f"programame {p}", f"haceme una pagina web de {p}",
+                 f"armame una web de {p}", f"creame una app de {p}", f"haceme un script en {l} que {q}",
+                 f"genera el codigo de {p}", f"quiero hacer {p} en {l}", f"proyecto nuevo de {p}",
+                 f"armame {p} en {l}", f"hace {p} en {l}", f"haceme {p} en {l}", f"crea {p} en {l} y guardalo",
+                 f"necesito un script que {q}", f"escribime un script en {l} que {q}", "quiero crear un proyecto",
+                 "haceme un proyecto", "armame un programa", "quiero programar algo", f"codeame {p}",
+                 f"desarrolla {p} en {l}", f"scaffold de {p}"])
+
+def nota():
+    x = pick(["comprar leche", "llamar al medico", "pagar la luz", "reunion el lunes", "sacar turno", "comprar pan y huevos",
+              "estudiar para el examen", "llevar el auto al taller", "cumpleaños de mama", "renovar el dni",
+              "devolver el libro", "regar las plantas", "hablar con el jefe", "mandar el informe", "turno dentista el martes"])
+    return pick([f"anota {x}", f"anotá {x}", f"anotame {x}", f"apunta {x}", f"apuntá {x}", f"guarda una nota {x}",
+                 f"guardá una nota que diga {x}", f"nota: {x}", f"agrega una nota {x}", f"no me dejes olvidar {x}",
+                 f"toma nota {x}", f"tomame nota de {x}", f"escribi en mis notas {x}", "mis notas", "mostrame mis notas",
+                 "ver notas", "que anote", "que notas tengo", "leeme mis notas", "lista de notas", "abri mis notas",
+                 f"agregá a mis notas {x}", f"anotame que tengo que {x}", "quiero anotar algo", "anotame algo",
+                 "tomar una nota", "nueva nota", "mostrame lo que anote", "que tengo anotado"])
+
+def temporizador():
+    n = pick(["1", "2", "3", "5", "10", "15", "20", "25", "30", "45", "90"])
+    x = pick(["saque la pizza", "llame a mama", "tome el remedio", "empiece la clase", "termine el descanso",
+              "apague el horno", "salga para la facultad", "revise el correo"])
+    u = pick(["minutos", "minutos", "minutos", "segundos", "horas"])
+    return pick([f"avisame en {n} {u}", f"avisame en {n} {u} que {x}", f"recordame en {n} {u} que {x}",
+                 f"temporizador de {n} {u}", f"poneme un temporizador de {n} {u}", f"pone un timer de {n} {u}",
+                 f"timer {n} {u}", f"cronometro de {n} {u}", f"alarma en {n} {u}", f"despertame en {n} {u}",
+                 f"avisame dentro de {n} {u}", f"cuenta regresiva de {n} {u}", "avisame en media hora",
+                 "avisame en una hora", f"en {n} {u} avisame", f"dentro de {n} {u} recordame {x}",
+                 f"pone una alarma de {n} {u}", f"temporizador {n} {u}", "poneme un temporizador", "quiero un timer",
+                 "pone una alarma", "avisame en un rato", f"pone el timer en {n} {u}", f"recordame dentro de {n} {u}"])
+
+def clave():
+    n = pick(["8", "10", "12", "16", "20", "24", "32"])
+    return pick(["generame una contraseña", "genera una contraseña", "creame una contraseña segura", "haceme una clave",
+                 "dame una contraseña", "contraseña aleatoria", f"genera una clave de {n} caracteres",
+                 f"contraseña de {n} caracteres", "necesito una contraseña nueva", "password", "genera un password",
+                 "armame una contraseña fuerte", "clave segura", "inventame una contraseña",
+                 f"generame una clave segura de {n} caracteres", "dame un pin de 4 digitos", "genera un pin",
+                 "una contraseña segura por favor", "necesito un password seguro", f"password de {n} caracteres",
+                 "generame un password", "contraseña nueva", "pasame una contraseña fuerte"])
+
+SITIOS = ["youtube", "google", "gmail", "facebook", "instagram", "twitter", "whatsapp web", "netflix", "mercadolibre",
+          "github", "wikipedia", "google maps", "drive", "outlook", "tiktok", "twitch", "reddit", "linkedin", "amazon",
+          "el correo", "mi gmail", "el mapa", "chatgpt", "paypal", "el banco"]
+BUSQUEDAS = ["recetas de milanesa", "clima en rosario", "como hacer un asado", "noticias de hoy", "precio del dolar",
+             "tutorial de python", "peliculas de terror", "resultados de ayer", "horarios del tren", "ofertas de celulares",
+             "como instalar linux", "letra de una cancion", "mapa de buenos aires"]
+
+def web():
+    s = pick(SITIOS)
+    b = pick(BUSQUEDAS)
+    return pick([f"abri {s}", f"abrime {s}", f"entra a {s}", f"anda a {s}", f"abri la pagina de {s}",
+                 f"abri el sitio {s}", f"abrime {s}.com", f"abri {s}.com.ar", f"abri https://{s.replace(' ', '')}.com",
+                 f"busca en google {b}", f"buscá en google {b}", f"busca en internet {b}", f"googlea {b}",
+                 f"buscame en google {b}", f"busca en youtube {b}", f"busca {b} en google", f"fijate en google {b}",
+                 f"buscar en la web {b}", f"buscame en internet {b}", f"busca en la web {b}", f"googleame {b}",
+                 f"abri {s} en el navegador", f"quiero entrar a {s}", f"quiero ver {s}", f"abrime la web de {s}"])
+
 GENERADORES = {
     "abrir": (abrir, 4500), "buscar": (buscar, 4500), "ordenar": (ordenar, 3500), "deshacer": (deshacer, 2500),
     "saludo": (saludo, 900), "estado": (estado, 900), "gracias": (gracias, 900), "despedida": (despedida, 900),
     "identidad": (identidad, 900), "capacidades": (capacidades, 900), "chiste": (chiste, 900), "queja": (queja, 900),
     "internet": (internet, 3500), "hora": (hora, 700), "fecha": (fecha, 700), "calculo": (calculo, 2500),
     "animo": (animo, 1200), "saber": (saber, 5000), "nada": (nada, 4500),
+    "ir": (ir, 2500), "listar": (listar, 2500), "pesar": (pesar, 2500), "carpeta_nueva": (carpeta_nueva, 2500),
+    "archivo_nuevo": (archivo_nuevo, 2500), "sistema": (sistema, 3000), "donde": (donde, 900),
+    "proyecto": (proyecto, 3000), "nota": (nota, 2500), "temporizador": (temporizador, 2500),
+    "clave": (clave, 1500), "web": (web, 3000),
 }
 
 # ------------------------------------------------------------------ ruido de superficie

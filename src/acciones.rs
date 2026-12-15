@@ -34,6 +34,7 @@ pub enum Cmd {
     Ping(String),
     Sistema,
     Usuario,
+    Hostname,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +201,13 @@ pub fn interpretar(original: &str, normal: &str) -> Option<Accion> {
             | "movete"
             | "cambia"
             | "cambiate"
+            | "metete"
+            | "llevame"
+            | "ingresa"
+            | "ingresar"
+            | "mudate"
+            | "posicionate"
+            | "salta"
     ) && n.len() > 1
     {
         let resto = if n[0] == "cambia" || n[0] == "cambiate" {
@@ -402,6 +410,47 @@ fn comando(n: &[&str], o: &[&str], t: &str) -> Option<Accion> {
         return None;
     }
     let pide = |xs: &[&str]| xs.contains(&t);
+    let tiene = |xs: &[&str]| n.iter().any(|w| xs.contains(w));
+    if n.len() <= 8 {
+        if tiene(&["nombre", "llama"])
+            && tiene(&[
+                "pc",
+                "compu",
+                "computadora",
+                "equipo",
+                "maquina",
+                "hostname",
+            ])
+        {
+            return Some(Accion::Comando(Cmd::Hostname));
+        }
+        if tiene(&["ram", "memoria"])
+            && tiene(&["libre", "queda", "tengo", "disponible", "hay", "uso", "uso"])
+            && !tiene(&["borrar", "liberar"])
+        {
+            return Some(Accion::Comando(Cmd::Memoria));
+        }
+        if tiene(&["disco", "espacio", "almacenamiento"])
+            && tiene(&[
+                "libre",
+                "queda",
+                "tengo",
+                "disponible",
+                "hay",
+                "disco",
+                "ocupado",
+            ])
+            && !tiene(&["carpeta", "archivo"])
+        {
+            return Some(Accion::Comando(Cmd::Disco));
+        }
+        if tiene(&["procesos", "tareas"]) && !tiene(&["matar", "cerrar", "terminar"]) {
+            return Some(Accion::Comando(Cmd::Procesos));
+        }
+        if tiene(&["ip"]) && !tiene(&["ping"]) {
+            return Some(Accion::Comando(Cmd::Ip));
+        }
+    }
     if pide(&[
         "mi ip",
         "ip",
@@ -490,6 +539,7 @@ pub fn linea(c: &Cmd) -> (String, Vec<String>) {
             Cmd::Ping(h) => (s("ping"), vec![s("-n"), s("2"), h.clone()]),
             Cmd::Sistema => (s("cmd"), v(&["/C", "ver"])),
             Cmd::Usuario => (s("whoami"), vec![]),
+            Cmd::Hostname => (s("hostname"), vec![]),
         }
     } else {
         match c {
@@ -500,6 +550,7 @@ pub fn linea(c: &Cmd) -> (String, Vec<String>) {
             Cmd::Ping(h) => (s("ping"), vec![s("-c"), s("2"), s("-W"), s("2"), h.clone()]),
             Cmd::Sistema => (s("uname"), v(&["-a"])),
             Cmd::Usuario => (s("whoami"), vec![]),
+            Cmd::Hostname => (s("hostname"), vec![]),
         }
     }
 }
@@ -690,36 +741,7 @@ pub fn entradas_como(carpeta: &Path, nombre: &str, solo_carpetas: bool) -> Vec<P
     parecidas
 }
 
-/// Las cosas que el modelo de lenguaje puede elegir cuando las reglas no entendieron
-/// el pedido. Solo elige una letra: lo demás lo arma y valida el código.
-pub const OPCIONES: &[&str] = &[
-    "ir a una carpeta",
-    "ver qué hay dentro de una carpeta",
-    "decir cuánto pesa un archivo o una carpeta",
-    "crear una carpeta",
-    "crear un archivo",
-    "abrir un archivo, una carpeta o un programa",
-    "buscar un archivo",
-    "ordenar una carpeta",
-    "mostrar datos de la computadora (red, disco, memoria, procesos)",
-    "ninguna de las anteriores",
-];
-
-pub const LETRAS: &[char] = &['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
-
-/// Lo que se le muestra al modelo.
-pub fn pregunta_de_opciones(texto: &str) -> String {
-    let mut p = format!("Pedido: «{}»\nElegí qué quiere hacer:\n", texto.trim());
-    for (l, o) in LETRAS.iter().zip(OPCIONES) {
-        p.push_str(&format!("{l}) {o}\n"));
-    }
-    p.push_str("Respondé solo con la letra.");
-    p
-}
-
-pub const SISTEMA_ELEGIR: &str =
-    "Sos un clasificador de pedidos para un asistente de computadora. Respondés únicamente con una letra.";
-
+/// Palabras de pedido que no son parte del nombre («quiero ir a la carpeta fotos» → «fotos»).
 const PARA_NOMBRE: &[&str] = &[
     "entrar",
     "entra",
@@ -727,11 +749,6 @@ const PARA_NOMBRE: &[&str] = &[
     "cambiar",
     "cambia",
     "mostrar",
-    "direccion",
-    "red",
-    "programas",
-    "estan",
-    "andando",
     "quiero",
     "quisiera",
     "necesito",
@@ -742,7 +759,6 @@ const PARA_NOMBRE: &[&str] = &[
     "podrias",
     "me",
     "te",
-    "mostrar",
     "mostrame",
     "ver",
     "ir",
@@ -815,36 +831,42 @@ const PARA_NOMBRE: &[&str] = &[
     "como",
     "cual",
     "cuales",
+    "metete",
+    "llevame",
+    "ingresar",
+    "ingresa",
+    "entrame",
+    "nueva",
+    "nuevo",
+    "arreglar",
+    "arregla",
+    "acomodar",
+    "acomoda",
+    "organizar",
+    "organiza",
+    "desordenado",
+    "desordenada",
+    "esta",
+    "estan",
+    "es",
+    "se",
+    "llame",
+    "llama",
+    "ponele",
+    "poner",
+    "pone",
 ];
 
-/// La frase que las reglas sí entienden para la opción elegida (o `None`).
-pub fn frase_para(opcion: usize, texto: &str) -> Option<String> {
+/// Lo que queda de la frase sin las palabras de pedido (hasta 4 palabras, con mayúsculas).
+pub fn nombre_en(texto: &str) -> String {
     let limpio = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
-    let nombre = texto
+    texto
         .split_whitespace()
         .map(limpio)
         .filter(|w| !w.is_empty() && !PARA_NOMBRE.contains(&normalizar(w).as_str()))
         .take(4)
         .collect::<Vec<_>>()
-        .join(" ");
-    let n = normalizar(texto);
-    let tiene = |xs: &[&str]| n.split_whitespace().any(|w| xs.contains(&w));
-    let con_nombre = |f: &str| (!nombre.is_empty()).then(|| format!("{f} {nombre}"));
-    match opcion {
-        0 => con_nombre("anda a"),
-        1 => Some(con_nombre("que hay en").unwrap_or_else(|| "que hay aca".into())),
-        2 => Some(con_nombre("cuanto pesa").unwrap_or_else(|| "cuanto pesa esta carpeta".into())),
-        3 => con_nombre("crea una carpeta"),
-        4 => con_nombre("crea un archivo"),
-        5 => con_nombre("abri"),
-        6 => con_nombre("busca"),
-        7 => con_nombre("ordena"),
-        8 if tiene(&["ip", "red", "internet", "wifi"]) => Some("mi ip".into()),
-        8 if tiene(&["disco", "espacio", "almacenamiento"]) => Some("espacio libre".into()),
-        8 if tiene(&["memoria", "ram"]) => Some("ram libre".into()),
-        8 if tiene(&["proceso", "procesos", "corriendo"]) => Some("procesos".into()),
-        _ => None,
-    }
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -967,35 +989,43 @@ mod pruebas {
     }
 
     #[test]
-    fn arma_frases_para_lo_que_elige_el_modelo() {
+    fn saca_el_nombre_de_la_frase() {
+        assert_eq!(nombre_en("quiero ir a la carpeta de Fotos"), "Fotos");
         assert_eq!(
-            frase_para(0, "quiero ir a la carpeta de fotos").as_deref(),
-            Some("anda a fotos")
+            nombre_en("necesito una carpeta llamada Cuentas 2024"),
+            "Cuentas 2024"
+        );
+        assert_eq!(nombre_en("quiero ir a"), "");
+        assert_eq!(nombre_en("ordená"), "");
+    }
+
+    #[test]
+    fn sinonimos_nuevos() {
+        assert_eq!(
+            a("metete en descargas"),
+            Some(Accion::Ir(Destino::Carpeta(Carpeta::Descargas)))
         );
         assert_eq!(
-            frase_para(1, "mostrame lo que tengo acá").as_deref(),
-            Some("que hay aca")
+            a("llevame al escritorio"),
+            Some(Accion::Ir(Destino::Carpeta(Carpeta::Escritorio)))
         );
         assert_eq!(
-            frase_para(2, "cuánto ocupa Descargas").as_deref(),
-            Some("cuanto pesa Descargas")
+            a("cómo se llama mi compu"),
+            Some(Accion::Comando(Cmd::Hostname))
         );
         assert_eq!(
-            frase_para(3, "necesito una carpeta llamada Cuentas 2024").as_deref(),
-            Some("crea una carpeta Cuentas 2024")
+            a("cuánta ram me queda"),
+            Some(Accion::Comando(Cmd::Memoria))
         );
         assert_eq!(
-            frase_para(8, "quiero saber mi red").as_deref(),
-            Some("mi ip")
+            a("cuánto disco me queda"),
+            Some(Accion::Comando(Cmd::Disco))
         );
-        assert_eq!(frase_para(8, "algo raro"), None);
-        assert_eq!(frase_para(9, "nada"), None);
-        assert_eq!(frase_para(0, "quiero ir a"), None);
-        // Y lo que arma lo entienden las reglas.
-        let f = frase_para(2, "cuánto ocupa Descargas").unwrap();
-        assert!(interpretar(&f, &normalizar(&f)).is_some());
-        let f = frase_para(1, "mostrame lo que tengo acá").unwrap();
-        assert!(interpretar(&f, &normalizar(&f)).is_some());
+        assert_eq!(
+            a("mostrame los procesos"),
+            Some(Accion::Comando(Cmd::Procesos))
+        );
+        assert_eq!(a("qué ip tiene mi pc"), Some(Accion::Comando(Cmd::Ip)));
     }
 
     #[test]

@@ -187,6 +187,19 @@ pub fn abrir_ruta(ruta: &Path) -> io::Result<()> {
     lanzar("xdg-open", &[ruta.as_os_str()])
 }
 
+/// Abre una dirección web en el navegador predeterminado. Quien llama ya validó la URL.
+pub fn abrir_url(url: &str) -> io::Result<()> {
+    lanzar("xdg-open", &[std::ffi::OsStr::new(url)])
+}
+
+/// Llena `buf` con bytes aleatorios del sistema operativo.
+pub fn aleatorio(buf: &mut [u8]) -> bool {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(buf))
+        .is_ok()
+}
+
 #[repr(C)]
 struct Tm {
     segundo: i32,

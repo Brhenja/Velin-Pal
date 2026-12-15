@@ -269,6 +269,26 @@ pub fn abrir_ruta(ruta: &Path) -> io::Result<()> {
     doble_clic(ruta)
 }
 
+/// Abre una dirección web en el navegador predeterminado. Quien llama ya validó la URL.
+pub fn abrir_url(url: &str) -> io::Result<()> {
+    doble_clic(Path::new(url))
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    /// `RtlGenRandom`: bytes aleatorios criptográficos del sistema.
+    fn SystemFunction036(buffer: *mut u8, largo: u32) -> u8;
+}
+
+/// Llena `buf` con bytes aleatorios del sistema operativo.
+pub fn aleatorio(buf: &mut [u8]) -> bool {
+    let Ok(largo) = u32::try_from(buf.len()) else {
+        return false;
+    };
+    // SAFETY: `buf` es válido para `largo` bytes escribibles.
+    unsafe { SystemFunction036(buf.as_mut_ptr(), largo) != 0 }
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct HoraLocal {

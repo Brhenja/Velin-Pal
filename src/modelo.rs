@@ -8,7 +8,7 @@
 //! ninguna instrucción especial: son cuentas comunes con `f32`.
 
 /// Intenciones, en el orden en que las devuelve el modelo.
-pub const CLASES: [&str; 19] = [
+pub const CLASES: [&str; 31] = [
     "abrir",
     "buscar",
     "ordenar",
@@ -28,6 +28,18 @@ pub const CLASES: [&str; 19] = [
     "animo",
     "saber",
     "nada",
+    "ir",
+    "listar",
+    "pesar",
+    "carpeta_nueva",
+    "archivo_nuevo",
+    "sistema",
+    "donde",
+    "proyecto",
+    "nota",
+    "temporizador",
+    "clave",
+    "web",
 ];
 
 /// Cantidad de casilleros donde se reparten palabras y pedacitos.

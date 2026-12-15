@@ -4,7 +4,7 @@ abrir|abri paint
 abrir|abri el panel de control
 abrir|abri descargas
 abrir|abrir el navegador
-abrir|quiero entrar a descargas
+ir|quiero entrar a descargas
 abrir|quiero usar paint
 abrir|necesito el navegador
 abrir|poneme el navegador
@@ -19,7 +19,7 @@ abrir|metete en el panel de control
 abrir|prendeme el reproductor de musica
 abrir|quiero navegar
 abrir|quiero dibujar algo
-abrir|llevame a las imagenes
+ir|llevame a las imagenes
 abrir|podes abrirme la calculadora
 buscar|busca el txt que dice contraseñas
 buscar|busca el zip de mods
@@ -166,3 +166,51 @@ capacidades|como te uso
 capacidades|como funcionas
 identidad|quien te hizo
 identidad|sos un robot
+
+# --- acciones (ejemplos a mano) ---
+ir|andá a descargas
+ir|entrá a la carpeta fotos
+ir|subí un nivel
+ir|andá al escritorio
+ir|metete en documentos
+ir|llevame a mi carpeta de musica
+ir|cd ..
+listar|que hay acá
+listar|mostrame los archivos
+listar|qué hay en descargas
+listar|listame esta carpeta
+listar|ls
+pesar|cuánto pesa esta carpeta
+pesar|cuánto pesa descargas
+pesar|cuánto ocupa informe.pdf
+pesar|tamaño de esta carpeta
+carpeta_nueva|creá una carpeta fotos
+carpeta_nueva|hacé una carpeta nueva
+carpeta_nueva|nueva carpeta trabajo
+archivo_nuevo|creá un archivo notas.txt
+archivo_nuevo|hacé un archivo de texto
+archivo_nuevo|nuevo archivo lista.txt
+sistema|mi ip
+sistema|espacio libre
+sistema|ram libre
+sistema|procesos
+sistema|versión del sistema
+sistema|quién soy
+sistema|ping a google.com
+donde|dónde estoy
+donde|en qué carpeta estoy
+donde|pwd
+proyecto|haceme un proyecto de una calculadora en python
+proyecto|armame una web de mi banda
+proyecto|generame un programa que sume dos numeros
+nota|anotá comprar leche
+nota|mis notas
+nota|anotame llamar al médico
+temporizador|avisame en 10 minutos
+temporizador|temporizador de 5 minutos
+temporizador|recordame en 1 hora que apague el horno
+clave|generame una contraseña
+clave|contraseña de 20 caracteres
+web|abrí youtube
+web|buscá en google recetas
+web|entrá a gmail
