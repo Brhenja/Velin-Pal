@@ -172,7 +172,8 @@ pub fn leer_notas() -> Vec<String> {
 
 // -------------------------------------------------------------- Contraseñas
 
-const LETRAS: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+const MINUSCULAS: &[u8] = b"abcdefghijkmnopqrstuvwxyz";
+const MAYUSCULAS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
 const DIGITOS: &[u8] = b"23456789";
 const SIMBOLOS: &[u8] = b"!#$%&*+-=?@_";
 
@@ -196,7 +197,7 @@ pub fn generar_clave(largo: usize, numeros: bool, simbolos: bool) -> Option<Stri
     if numeros {
         grupos.push(DIGITOS);
     } else {
-        grupos.extend([LETRAS, DIGITOS]);
+        grupos.extend([MINUSCULAS, MAYUSCULAS, DIGITOS]);
         if simbolos {
             grupos.push(SIMBOLOS);
         }
