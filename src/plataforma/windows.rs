@@ -379,3 +379,78 @@ pub fn decodificar_consola(bytes: &[u8]) -> String {
         String::from_utf16_lossy(&ancho[..n as usize])
     }
 }
+
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterHotKey(ventana: *mut c_void, id: i32, modificadores: u32, tecla: u32) -> i32;
+    fn UnregisterHotKey(ventana: *mut c_void, id: i32) -> i32;
+    fn GetMessageW(mensaje: *mut Mensaje, ventana: *mut c_void, min: u32, max: u32) -> i32;
+    fn PostThreadMessageW(hilo: u32, mensaje: u32, w: usize, l: isize) -> i32;
+    fn ShowWindow(ventana: *mut c_void, orden: i32) -> i32;
+    fn SetForegroundWindow(ventana: *mut c_void) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetConsoleWindow() -> *mut c_void;
+    fn GetCurrentThreadId() -> u32;
+}
+
+#[repr(C)]
+struct Mensaje {
+    ventana: *mut c_void,
+    tipo: u32,
+    w: usize,
+    l: isize,
+    tiempo: u32,
+    x: i32,
+    y: i32,
+    // Margen por si la estructura de Windows trae campos privados al final.
+    _relleno: [u32; 4],
+}
+
+const WM_HOTKEY: u32 = 0x0312;
+const WM_APP: u32 = 0x8000;
+static HILO_EN_ESPERA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Oculta la ventana y espera sin gastar CPU (bloqueada en `GetMessageW`) hasta que se
+/// toque Ctrl+Alt+V o salte un aviso. Después vuelve a mostrar la ventana.
+pub fn segundo_plano() -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    // SAFETY: llamadas simples a la API de Windows con punteros válidos; el hilo que
+    // registra el atajo es el mismo que lo espera y lo libera.
+    unsafe {
+        let ventana = GetConsoleWindow();
+        if ventana.is_null() {
+            return Err("No encuentro la ventana de la consola.".into());
+        }
+        // MOD_ALT | MOD_CONTROL | MOD_NOREPEAT, tecla V.
+        if RegisterHotKey(ptr::null_mut(), 1, 0x1 | 0x2 | 0x4000, 0x56) == 0 {
+            return Err("No pude registrar Ctrl+Alt+V (¿otro programa ya lo usa?).".into());
+        }
+        HILO_EN_ESPERA.store(GetCurrentThreadId(), Ordering::SeqCst);
+        ShowWindow(ventana, 0);
+        let mut m: Mensaje = std::mem::zeroed();
+        loop {
+            let r = GetMessageW(&mut m, ptr::null_mut(), 0, 0);
+            if r <= 0 || m.tipo == WM_HOTKEY || m.tipo == WM_APP {
+                break;
+            }
+        }
+        HILO_EN_ESPERA.store(0, Ordering::SeqCst);
+        UnregisterHotKey(ptr::null_mut(), 1);
+        ShowWindow(ventana, 9);
+        SetForegroundWindow(ventana);
+    }
+    Ok(())
+}
+
+/// Saca a Velin Pal del segundo plano (lo usan los avisos). No hace nada si no está ahí.
+pub fn despertar() {
+    use std::sync::atomic::Ordering;
+    let hilo = HILO_EN_ESPERA.load(Ordering::SeqCst);
+    if hilo != 0 {
+        // SAFETY: solo manda un mensaje al hilo que espera.
+        unsafe { PostThreadMessageW(hilo, WM_APP, 0, 0) };
+    }
+}

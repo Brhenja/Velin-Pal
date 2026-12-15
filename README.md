@@ -16,8 +16,11 @@ Arranca al instante: no carga modelos de lenguaje ni enciclopedias.
   «recordame en media hora de sacar la pizza», «generame una contraseña de 20»,
   «abrí youtube», «buscá recetas en google», «10 km en millas», «cuánto es 12 por 7».
 - **Si falta un dato, lo pregunta** («ordená» → «¿qué carpeta querés ordenar?»).
-- **IA opcional con FreeLLMAPI:** preguntas generales y «haceme un proyecto de…».
-  Escribí `api` y seguí los pasos.
+- **IA opcional con FreeLLMAPI:** `ia <pregunta>` pregunta directo; las preguntas generales
+  sueltas piden confirmación antes de salir. «Haceme un proyecto de…» crea una carpeta nueva
+  en `Proyectos` dentro de tu carpeta de usuario. Escribí `api` y seguí los pasos.
+- **Segundo plano (Windows):** «segundo plano» oculta la ventana (RAM mínima, sin CPU);
+  Ctrl+Alt+V la trae de vuelta, y los avisos también.
 
 ## Seguridad (reglas fijas)
 

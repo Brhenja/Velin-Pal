@@ -9,6 +9,10 @@ use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+pub fn avisos_activos() -> usize {
+    AVISOS_ACTIVOS.load(Ordering::SeqCst)
+}
+
 static AVISOS_ACTIVOS: AtomicUsize = AtomicUsize::new(0);
 const MAX_AVISOS: usize = 10;
 
@@ -63,6 +67,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                     let _ = io::stdout()
                         .write_all(format!("\n\x07*** AVISO: {texto} ***\n> ").as_bytes());
                     let _ = io::stdout().flush();
+                    plataforma::despertar();
                     AVISOS_ACTIVOS.fetch_sub(1, Ordering::SeqCst);
                 });
                 registrar("aviso", &format!("en {segundos} s"), "programado");
@@ -98,6 +103,26 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                     }
                 }
             }
+        }
+    }
+
+    /// Oculta la ventana y queda esperando Ctrl+Alt+V (casi sin consumo).
+    pub fn segundo_plano(&mut self) -> io::Result<()> {
+        if !self.conversando {
+            return self.decir("El segundo plano es para el modo conversación.");
+        }
+        self.decir(
+            "Me quedo de fondo. Para traerme de vuelta: Ctrl+Alt+V (o salta un aviso). \
+             Si usás Windows Terminal en vez de la consola clásica, la ventana puede no ocultarse.",
+        )?;
+        self.salida.flush()?;
+        registrar("segundo plano", "inicio", "ok");
+        match plataforma::segundo_plano() {
+            Ok(()) => {
+                registrar("segundo plano", "vuelta", "ok");
+                self.decir("Acá estoy de nuevo.")
+            }
+            Err(e) => self.decir(&format!("No pude: {e}")),
         }
     }
 
@@ -173,13 +198,23 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
-    pub fn saber_api(&mut self, texto: &str) -> io::Result<()> {
+    pub fn saber_api(&mut self, texto: &str, directa: bool) -> io::Result<()> {
         let Some(c) = api::leer_config() else {
             return self.decir(
                 "Eso es una pregunta general y yo me dedico a manejar tu compu. \
                  Si querés que pueda contestarlas, conectame a FreeLLMAPI (escribí «api»).",
             );
         };
+        if !directa {
+            if !self.conversando {
+                return self.decir(
+                    "Parece una pregunta general. Para mandarla a la API usá: ia <tu pregunta>",
+                );
+            }
+            if !self.si("Parece una pregunta general. ¿Se la mando a la API? Va a servicios gratuitos de terceros. (s/n) ")? {
+                return self.decir("Bueno, no la mando. (Si querés preguntarle a la API directo: «ia <pregunta>».)");
+            }
+        }
         self.decir("Consultando la API…")?;
         match api::consultar(&c, api::SISTEMA_PREGUNTA, texto, 500) {
             Ok(r) => {
@@ -203,9 +238,15 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 "Para armar proyectos necesito la API (FreeLLMAPI). Escribí «api» y te explico cómo conectarla.",
             );
         };
-        if acciones::es_de_sistema(&self.cwd) {
+        // Siempre en «Proyectos», dentro de tu carpeta de usuario.
+        let Some(base) =
+            plataforma::carpeta(crate::orden::Carpeta::Personal).map(|p| p.join("Proyectos"))
+        else {
+            return self.decir("No encuentro tu carpeta de usuario.");
+        };
+        if acciones::es_de_sistema(&base) {
             return self
-                .decir("No creo proyectos en carpetas del sistema. Andá a otra carpeta primero.");
+                .decir("Tu carpeta de usuario parece una carpeta del sistema; no creo nada ahí.");
         }
         self.decir("Armando el proyecto con la API… (puede tardar un poco)")?;
         let respuesta = api::consultar(&c, api::SISTEMA_PROYECTO, descripcion, 6000);
@@ -226,7 +267,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 acciones::humano(cont.len() as u64)
             ))?;
         }
-        self.decir(&format!("Se crearía dentro de {}", self.cwd.display()))?;
+        self.decir(&format!("Se crearía dentro de {}", base.display()))?;
         if !self.conversando {
             return self.decir(
                 "Para crearlo, usá Velin Pal en modo conversación (así te pregunto antes).",
@@ -239,13 +280,16 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             return self.decir("Bueno, no creo nada.");
         }
         // Carpeta nueva: si el nombre existe, se agrega un número. Nada se pisa.
-        let mut carpeta = self.cwd.join(&p.nombre);
+        if let Err(e) = fs::create_dir_all(&base) {
+            return self.decir(&format!("No pude crear {}: {e}", base.display()));
+        }
+        let mut carpeta = base.join(&p.nombre);
         let mut n = 2;
         loop {
             match fs::create_dir(&carpeta) {
                 Ok(()) => break,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < 100 => {
-                    carpeta = self.cwd.join(format!("{}-{n}", p.nombre));
+                    carpeta = base.join(format!("{}-{n}", p.nombre));
                     n += 1;
                 }
                 Err(e) => return self.decir(&format!("No pude crear la carpeta: {e}")),

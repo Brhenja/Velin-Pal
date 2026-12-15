@@ -583,16 +583,52 @@ pub fn linea(c: &Cmd) -> (String, Vec<String>) {
     }
 }
 
+/// Otra forma fija de pedir lo mismo, para cuando falta el programa principal (solo Windows).
+fn alternativa(c: &Cmd) -> Option<(String, Vec<String>)> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let script = match c {
+        Cmd::Disco => {
+            "Write-Output 'Caption FreeSpace Size'; \
+             Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | \
+             ForEach-Object { '{0} {1} {2}' -f $_.DeviceID,$_.FreeSpace,$_.Size }"
+        }
+        Cmd::Memoria => {
+            "Write-Output 'FreePhysicalMemory TotalVisibleMemorySize'; \
+             $o = Get-CimInstance Win32_OperatingSystem; \
+             '{0} {1}' -f $o.FreePhysicalMemory,$o.TotalVisibleMemorySize"
+        }
+        _ => return None,
+    };
+    Some((
+        "powershell".into(),
+        ["-NoProfile", "-NonInteractive", "-Command", script]
+            .iter()
+            .map(|x| (*x).to_string())
+            .collect(),
+    ))
+}
+
 /// Corre un comando fijo (sin shell) con un tope de tiempo. Devuelve la salida y si terminó bien.
 pub fn correr(c: &Cmd, tope: Duration) -> Result<(String, bool), String> {
     let (prog, args) = linea(c);
-    let mut hijo = Command::new(&prog)
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("no pude ejecutar {prog}: {e}"))?;
+    let lanzar = |p: &str, a: &[String]| {
+        Command::new(p)
+            .args(a)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    };
+    let mut hijo = match lanzar(&prog, &args) {
+        Ok(h) => h,
+        // En Windows nuevos `wmic` ya no existe: se prueba con PowerShell (comando fijo).
+        Err(e) => match alternativa(c) {
+            Some((p, a)) => lanzar(&p, &a).map_err(|e| format!("no pude ejecutar {p}: {e}"))?,
+            None => return Err(format!("no pude ejecutar {prog}: {e}")),
+        },
+    };
     let inicio = Instant::now();
     let estado = loop {
         match hijo.try_wait() {

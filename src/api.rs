@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 pub const URL_PREDETERMINADA: &str = "http://localhost:3001";
 const TOPE_RESPUESTA: usize = 2_000_000;
-const PLAZO_TOTAL: Duration = Duration::from_secs(120);
+const PLAZO_TOTAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {

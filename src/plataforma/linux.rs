@@ -289,3 +289,10 @@ pub fn mover_sin_pisar(desde: &Path, hacia: &Path) -> io::Result<()> {
 pub fn decodificar_consola(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
+
+/// En Linux no hay forma de escuchar un atajo global sin librerías de X.
+pub fn segundo_plano() -> Result<(), String> {
+    Err("En Linux no está disponible (haría falta una librería de X11 o Wayland).".into())
+}
+
+pub fn despertar() {}

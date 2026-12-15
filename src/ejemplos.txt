@@ -214,3 +214,29 @@ clave|contraseña de 20 caracteres
 web|abrí youtube
 web|buscá en google recetas
 web|entrá a gmail
+nada|como me llamo
+abrir|abrime
+abrir|.\rufus.com
+abrir|quiero abrir paint
+nada|usted
+abrir|abri
+nada|iajisiai
+nada|no te creas tan importanteeeee
+nada|soy tu padre
+abrir|7-zip file manager
+abrir|abr jej
+nada|hello
+abrir|quiero dibujar
+abrir|quiero abrir
+abrir|tengo ganas de dibujar
+abrir|quiero escribir
+nada|hola sdajdjdaijdjiajidajijd
+nada|decime el clima
+abrir|queria abrir thorium
+abrir|mejor dibujar
+abrir|mejor descargas
+abrir|quiero esscribir
+abrir|bloc de notas
+abrir|el bloc de notas quiero abrir
+ordenar|ordena
+abrir|quiero dibujar algo

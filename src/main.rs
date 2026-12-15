@@ -136,6 +136,15 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                 continue;
             }
             if orden::interpretar(&texto) == Orden::Salir {
+                let n = extras::avisos_activos();
+                if n > 0
+                    && !self.si(&format!(
+                        "Hay {n} aviso(s) pendiente(s) y no sonarían si salís. \
+                         (Decí «segundo plano» para que sigan.) ¿Salir igual? (s/n) "
+                    ))?
+                {
+                    continue;
+                }
                 self.decir("Chau.")?;
                 break;
             }
@@ -148,6 +157,20 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         let texto = &expandir(texto);
         let normal = normalizar(texto.trim());
         let (primera, resto) = normal.split_once(' ').unwrap_or((&normal, ""));
+        if matches!(
+            normal.as_str(),
+            "segundo plano"
+                | "fondo"
+                | "ocultate"
+                | "escondete"
+                | "minimizate"
+                | "quedate de fondo"
+                | "pasa a segundo plano"
+                | "en segundo plano"
+                | "pasate a segundo plano"
+        ) {
+            return self.segundo_plano();
+        }
         match primera {
             "pensa" if resto.is_empty() => {
                 return self.decir("Poné una frase después: «pensa quiero dibujar».")
@@ -155,6 +178,14 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "pensa" => return self.mostrar_pensamiento(resto),
             "apps" => return self.listar(resto),
             "api" => return self.api_comando(resto),
+            "ia" | "preguntar" | "pregunta" | "preguntale" if !resto.is_empty() => {
+                let pregunta = texto.trim().split_once(' ').map_or("", |p| p.1);
+                return self.saber_api(pregunta, true);
+            }
+            "ia" | "preguntar" | "pregunta" | "preguntale" => {
+                return self
+                    .decir("Escribí la pregunta después: «ia cómo se dice hola en japonés».")
+            }
             "indexar" if resto.is_empty() => return self.indexar(),
             "aprendido" if resto.is_empty() => return self.aprendido(),
             "olvidar" if resto.is_empty() => return self.olvidar(None),
@@ -735,7 +766,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
 
         match intencion {
             Intencion::Capacidades => self.ayuda(),
-            Intencion::Saber => self.saber_api(texto),
+            Intencion::Saber => self.saber_api(texto, false),
             Intencion::Calculo => self.decir(
                 "Esa cuenta no la pude resolver. Probá así: «cuánto es 12 por 7», \
                  «raíz cuadrada de 144», «el 20 % de 300», «2 elevado a 10».",
@@ -1105,8 +1136,11 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         self.decir("Día a día: «anotá comprar pan», «mis notas», «temporizador de 10 minutos»,")?;
         self.decir("           «recordame en media hora de sacar la pizza», «generame una contraseña de 20»,")?;
         self.decir("           «abrí youtube», «buscá recetas en google», «10 km en millas», «cuánto es 12 por 7»")?;
+        self.decir("Segundo plano: «segundo plano» oculta la ventana; Ctrl+Alt+V la trae de vuelta (Windows).")?;
         self.decir("Con IA (opcional, por FreeLLMAPI): preguntas generales y «haceme un proyecto de una página web».")?;
-        self.decir("api            conectar o probar FreeLLMAPI")?;
+        self.decir(
+            "api            conectar o probar FreeLLMAPI;  ia <pregunta>  se la hace directo",
+        )?;
         self.decir("pensa <frase>  muestra qué opina la red neuronal")?;
         self.decir("corregir       enseñarle de nuevo la última frase dudosa")?;
         self.decir("aprendido      lo que me enseñaste;  olvidar  quita lo último")?;
