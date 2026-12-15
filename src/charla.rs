@@ -13,15 +13,6 @@ fn elegir<'a>(opciones: &[&'a str]) -> &'a str {
     opciones[nanos % opciones.len()]
 }
 
-const CHISTES: &[&str] = &[
-    "¿Por qué los programadores confunden Halloween con Navidad? Porque 31 de octubre es igual a 25 de diciembre (en octal).",
-    "Un programador va al súper. Su pareja le dice: «Comprá una leche y, si hay huevos, traé seis». Vuelve con seis leches: «¡Había huevos!».",
-    "¿Cuál es el animal más antiguo? La cebra, porque está en blanco y negro.",
-    "¿Qué le dice un bit a otro? Nos vemos en el bus.",
-    "Tengo un chiste sobre UDP, pero no sé si te va a llegar.",
-    "¿Por qué el programador se quedó sin amigos? Porque nunca hacía commit con ellos.",
-];
-
 fn archivo_nombre() -> Option<std::path::PathBuf> {
     plataforma::carpeta_datos().map(|c| c.join("perfil.txt"))
 }
@@ -82,27 +73,27 @@ pub fn respuesta(intencion: Intencion) -> Option<String> {
         .to_string(),
         Intencion::Gracias => elegir(&["¡De nada!", "Para eso estoy.", "¡Un placer!"]).to_string(),
         Intencion::Despedida => format!("¡Nos vemos{n}! Cuando quieras cerrarme, escribí «salir»."),
-        Intencion::Identidad => "Soy Velin Pal: un programa escrito en Rust que corre en tu PC, \
-            sin internet. Tengo un modelo propio chiquito que aprende cómo hablás."
+        Intencion::Identidad => "Soy Velin Pal: un programa escrito en Rust que corre en tu PC. Manejo carpetas, \
+            archivos y programas, y te ayudo con notas, avisos y contraseñas. Tengo una red \
+            neuronal propia chiquita que aprende cómo hablás; con la API puedo contestar más cosas."
             .to_string(),
-        Intencion::Chiste => elegir(CHISTES).to_string(),
+        Intencion::Chiste => "Ya no cuento chistes. Pedime algo de la compu o del día a día (escribí «ayuda»).".to_string(),
         Intencion::Queja => elegir(&[
             "Perdón, sigo aprendiendo. Si algo falló, escribí «corregir» y me enseñás.",
             "Tenés razón en quejarte: soy chiquito. Con «corregir» mejoro.",
         ])
         .to_string(),
         Intencion::Internet => elegir(&[
-            "Eso necesita internet (clima, noticias, precios) o apps que no manejo: \
-             yo trabajo sin conexión con los archivos y programas de tu PC.",
-            "No tengo internet a propósito, y tampoco sé mandar mensajes ni poner música. \
-             Con tu PC sí: abrir programas, buscar y ordenar archivos.",
+            "Para el clima, noticias o precios puedo abrirte el navegador: «buscá el clima en google». \
+             Si conectás la API (escribí «api»), también contesto con «ia <pregunta>».",
+            "Eso vive en internet. Probá «buscá eso en google» y te abro el navegador, \
+             o «ia <pregunta>» si tenés la API conectada.",
         ])
         .to_string(),
         Intencion::Animo => elegir(&[
-            "Te leo. Si querés distraerte, pedime un chiste; y si es algo más pesado, \
-             hablalo con alguien de confianza.",
-            "Ojalá se te pase pronto. Puedo contarte un chiste o ayudarte con la compu.",
-            "Gracias por contármelo. Decime «chiste» si querés despejarte un rato.",
+            "Te leo. Si es algo pesado, hablalo con alguien de confianza; yo puedo ayudarte con la compu.",
+            "Ojalá se te pase pronto. Acá estoy para lo que necesites de la compu.",
+            "Gracias por contármelo. Si querés distraerte, pedime algo para hacer.",
         ])
         .to_string(),
         _ => return None,

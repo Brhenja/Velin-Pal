@@ -1042,7 +1042,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "Enseñame: ¿qué querías? 1) abrir  2) buscar  3) ordenar  4) deshacer  5) nada",
         )?;
         let respuesta = self
-            .preguntar("O escribí: calculo, hora, fecha, chiste, saludo, animo, internet... (Enter = saltear) ")?
+            .preguntar(
+                "O escribí: calculo, hora, fecha, saludo, animo, internet... (Enter = saltear) ",
+            )?
             .map(|r| normalizar(&r))
             .unwrap_or_default();
         // «1 paint»: la intención y, de paso, qué abrir.
