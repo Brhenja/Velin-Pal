@@ -1,7 +1,7 @@
 //! Ejecuta las acciones de `acciones.rs` sobre la carpeta actual de la sesión.
 
 use crate::acciones::{self, Accion, Cmd, Destino};
-use crate::orden::normalizar;
+use crate::orden::{normalizar, Carpeta};
 use crate::{archivo_datos, es_programa, plataforma, Pal};
 use std::fs;
 use std::io::{self, BufRead, Write};
@@ -63,7 +63,53 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 
     /// La ruta a la que apunta un destino, o `None` (avisando por qué).
-    fn resolver(&mut self, d: &Destino, solo_carpetas: bool) -> io::Result<Option<PathBuf>> {
+    /// No hay nada con ese nombre: propone el parecido («adescargas» → «Descargas»).
+    fn sugerir(&mut self, n: &str, solo_carpetas: bool) -> io::Result<Option<PathBuf>> {
+        let mut candidatos: Vec<(String, PathBuf)> = fs::read_dir(&self.cwd)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                    .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+                    .filter(|(_, p)| !solo_carpetas || p.is_dir())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if solo_carpetas {
+            for (nombre, c) in [
+                ("Descargas", Carpeta::Descargas),
+                ("Escritorio", Carpeta::Escritorio),
+                ("Documentos", Carpeta::Documentos),
+                ("Imágenes", Carpeta::Imagenes),
+                ("Música", Carpeta::Musica),
+                ("Videos", Carpeta::Videos),
+            ] {
+                if let Some(p) = plataforma::carpeta(c) {
+                    candidatos.push((nombre.to_string(), p));
+                }
+            }
+        }
+        let nombres: Vec<String> = candidatos.iter().map(|c| c.0.clone()).collect();
+        if let Some(mejor) = acciones::parecido(n, &nombres).cloned() {
+            if self.conversando
+                && self.si(&format!(
+                    "No encuentro «{n}». ¿Quisiste decir «{mejor}»? (s/n) "
+                ))?
+            {
+                return Ok(candidatos.into_iter().find(|c| c.0 == mejor).map(|c| c.1));
+            }
+            if !self.conversando {
+                self.decir(&format!("No encuentro «{n}». ¿Quisiste decir «{mejor}»?"))?;
+                return Ok(None);
+            }
+            self.decir("Bueno, no hago nada.")?;
+            return Ok(None);
+        }
+        let m = format!("No encuentro «{n}» en {}.", self.cwd.display());
+        self.decir(&m)?;
+        Ok(None)
+    }
+
+    pub fn resolver(&mut self, d: &Destino, solo_carpetas: bool) -> io::Result<Option<PathBuf>> {
         let ruta = match d {
             Destino::Arriba => match self.cwd.parent() {
                 Some(p) => p.to_path_buf(),
@@ -96,22 +142,37 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             Destino::Nombre(n) => {
                 let mut v = acciones::entradas_como(&self.cwd, n, solo_carpetas);
                 match v.len() {
-                    0 => {
-                        let m = format!("No encuentro «{n}» en {}.", self.cwd.display());
-                        self.decir(&m)?;
-                        return Ok(None);
-                    }
+                    0 => match self.sugerir(n, solo_carpetas)? {
+                        Some(p) => p,
+                        None => return Ok(None),
+                    },
                     1 => v.remove(0),
                     _ => {
-                        self.decir("Hay varias parecidas. Decime el nombre completo:")?;
-                        for p in v.iter().take(10) {
+                        v.truncate(10);
+                        self.decir("Hay varias parecidas:")?;
+                        for (i, p) in v.iter().enumerate() {
                             let nombre = p
                                 .file_name()
                                 .map(|x| x.to_string_lossy().into_owned())
                                 .unwrap_or_default();
-                            self.decir(&format!("  {nombre}"))?;
+                            self.decir(&format!("  {}) {nombre}", i + 1))?;
                         }
-                        return Ok(None);
+                        if !self.conversando {
+                            return Ok(None);
+                        }
+                        let eleccion = self
+                            .preguntar("¿Cuál? (número; Enter = ninguna) ")?
+                            .and_then(|r| r.trim().parse::<usize>().ok());
+                        match eleccion
+                            .and_then(|n| n.checked_sub(1))
+                            .and_then(|i| v.get(i))
+                        {
+                            Some(p) => p.clone(),
+                            None => {
+                                self.decir("Bueno, no hago nada.")?;
+                                return Ok(None);
+                            }
+                        }
                     }
                 }
             }

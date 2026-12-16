@@ -240,3 +240,15 @@ abrir|bloc de notas
 abrir|el bloc de notas quiero abrir
 ordenar|ordena
 abrir|quiero dibujar algo
+saludo|hello
+saludo|hello there
+nada|necesito un peterungo
+nada|t kiero bb
+queja|puto feo
+nada|west virginia
+nada|clear
+nada|no
+queja|porque
+despedida|bueno crack adios
+abrir|paint
+animo|bien pillo sos

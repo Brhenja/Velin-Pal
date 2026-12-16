@@ -67,3 +67,14 @@ Los archivos viejos `lenguaje.bin`, `wikipedia.bin` y `cache/` ya no se usan.
 ## Licencia
 
 MIT.
+
+
+## Novedades 1.1
+
+- **Modo charla** (`charla` / `basta de charla`): lo que no es un pedido de la compu se manda a la API con las últimas 8 frases de contexto. Avisa antes de activarlo.
+- **Menú de corrección**: `corregir` (o responder «no» a una duda) muestra 27 opciones numeradas, incluida «hablar / preguntar».
+- **Copiar, mover y renombrar** archivos con confirmación; nunca pisa ni borra, y no toca archivos de sistema.
+- **Lo último que descargué** y **archivos pesados** (`archivos de más de 500 mb`).
+- **Recordatorios con fecha y hora** (`recordame mañana a las 9 …`), con aviso mientras Velin Pal está abierto.
+- **«¿Quisiste decir…?»** para carpetas con errores de tipeo y lista numerada si hay varias parecidas.
+- Letras repetidas («holaaaa») se colapsan.

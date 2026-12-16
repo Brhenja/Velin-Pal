@@ -9,6 +9,20 @@ use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+/// Revisa cada tanto si venció algún recordatorio y lo avisa (casi sin consumo).
+pub fn vigilar_recordatorios() {
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(20));
+        for r in crate::recordatorios::vencidos() {
+            let _ = io::stdout()
+                .write_all(format!("\n\x07*** RECORDATORIO: {} ***\n> ", r.texto).as_bytes());
+            let _ = io::stdout().flush();
+            registrar("recordatorio", &format!("{} avisado", r.id), "ok");
+            plataforma::despertar();
+        }
+    });
+}
+
 pub fn avisos_activos() -> usize {
     AVISOS_ACTIVOS.load(Ordering::SeqCst)
 }
@@ -84,6 +98,52 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                     notas.len(),
                     hechas.len()
                 ))
+            }
+            Diario::Recordatorio { cuando, texto } => {
+                match crate::recordatorios::agregar(cuando, &texto) {
+                    Ok(id) => {
+                        registrar("recordatorio", &format!("{id} programado"), "ok");
+                        self.decir(&format!(
+                        "Listo, te lo recuerdo el {}: {texto}. (Funciona mientras Velin Pal esté abierto o en segundo plano; si estaba cerrado, te lo muestro al abrirme.)",
+                        crate::recordatorios::mostrar(cuando, crate::recordatorios::desfase_local())
+                    ))
+                    }
+                    Err(e) => self.decir(&e),
+                }
+            }
+            Diario::RecordatoriosVer => {
+                let desfase = crate::recordatorios::desfase_local();
+                let pendientes: Vec<_> = crate::recordatorios::leer()
+                    .into_iter()
+                    .filter(|r| !r.hecho)
+                    .collect();
+                if pendientes.is_empty() {
+                    return self.decir("No tenés recordatorios pendientes. Probá «recordame mañana a las 9 llamar al banco».");
+                }
+                for r in pendientes {
+                    self.decir(&format!(
+                        "  {:>3}  {}  {}",
+                        r.id,
+                        crate::recordatorios::mostrar(r.cuando, desfase),
+                        r.texto
+                    ))?;
+                }
+                self.decir("«cancelá el recordatorio 2» lo saca de la lista (no se borra nada del archivo).")
+            }
+            Diario::RecordatorioCancelar(n) => {
+                let hay = crate::recordatorios::leer()
+                    .into_iter()
+                    .any(|r| r.id == n && !r.hecho);
+                if !hay {
+                    return self.decir(&format!("No hay un recordatorio pendiente número {n}."));
+                }
+                match crate::recordatorios::cerrar(n) {
+                    Ok(()) => {
+                        registrar("recordatorio", &format!("{n} cancelado"), "ok");
+                        self.decir("Listo, cancelado.")
+                    }
+                    Err(e) => self.decir(&e),
+                }
             }
             Diario::NotaHecha(n) => match diario::marcar_hecha(n) {
                 Ok(()) => {
@@ -204,6 +264,61 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         self.decir("(Las variables de PowerShell valen solo para esa ventana. El camino B no lo probé en tu máquina.)")
     }
 
+    pub fn activar_charla(&mut self, activar: bool) -> io::Result<()> {
+        if !activar {
+            self.modo_charla = false;
+            self.historial.clear();
+            return self.decir("Listo, vuelvo al modo comandos: solo hago pedidos de la compu.");
+        }
+        if api::leer_config().is_none() {
+            return self.decir(
+                "Para charlar necesito la API (FreeLLMAPI). Escribí «api» y te explico cómo conectarla.",
+            );
+        }
+        if self.modo_charla {
+            return self
+                .decir("Ya estamos charlando. «basta de charla» para volver a los comandos.");
+        }
+        if self.conversando
+            && !self.si(
+                "En modo charla, todo lo que no sea un pedido de la compu se manda a la API \
+                 (servicios gratuitos de terceros): no escribas nada privado. ¿Activo? (s/n) ",
+            )?
+        {
+            return self.decir("Bueno, sigo en modo comandos.");
+        }
+        self.modo_charla = true;
+        self.decir("Charla activada. Los pedidos de la compu los sigo haciendo yo. «basta de charla» la apaga.")
+    }
+
+    /// Una vuelta de la conversación con la API, con memoria de las últimas frases.
+    pub fn charlar_api(&mut self, texto: &str) -> io::Result<()> {
+        let Some(c) = api::leer_config() else {
+            self.modo_charla = false;
+            return self.decir("Se desconfiguró la API; vuelvo al modo comandos.");
+        };
+        self.historial.push(("user", texto.trim().to_string()));
+        let desde = self.historial.len().saturating_sub(8);
+        let mut mensajes: Vec<(&str, &str)> = vec![("system", api::SISTEMA_CHARLA)];
+        mensajes.extend(
+            self.historial[desde..]
+                .iter()
+                .map(|(r, t)| (*r, t.as_str())),
+        );
+        match api::consultar_mensajes(&c, &mensajes, 400) {
+            Ok(r) => {
+                registrar("charla-api", "consulta enviada", "ok");
+                self.historial.push(("assistant", r.texto.clone()));
+                self.decir(&r.texto)
+            }
+            Err(e) => {
+                self.historial.pop();
+                registrar("charla-api", "consulta enviada", &format!("falló: {e}"));
+                self.decir(&e)
+            }
+        }
+    }
+
     // ----------------------------------------------------------------- API
 
     pub fn api_comando(&mut self, resto: &str) -> io::Result<()> {
@@ -283,7 +398,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                  Si querés que pueda contestarlas, conectame a FreeLLMAPI (escribí «api»).",
             );
         };
-        if !directa {
+        if !directa && !self.modo_charla {
             if !self.conversando {
                 return self.decir(
                     "Parece una pregunta general. Para mandarla a la API usá: ia <tu pregunta>",

@@ -4,6 +4,7 @@
 mod acciones;
 mod api;
 mod apps;
+mod archivos;
 mod buscar;
 mod calculo;
 mod cerebro;
@@ -19,6 +20,7 @@ mod orden;
 mod ordenar;
 mod plan;
 mod plataforma;
+mod recordatorios;
 mod verdad;
 
 use std::io::{self, BufRead, Write};
@@ -61,9 +63,18 @@ fn main() -> ExitCode {
         cwd: Pal::<io::StdinLock<'static>, io::Stdout>::carpeta_inicial(),
         ultimo_objeto: None,
         chat: None,
+        modo_charla: false,
+        historial: Vec::new(),
     };
     if pal.conversando {
         pal.chat = abrir_chat();
+        for r in recordatorios::vencidos() {
+            let _ = pal.decir(&format!(
+                "Recordatorio que venció mientras no estaba: {}",
+                r.texto
+            ));
+        }
+        extras::vigilar_recordatorios();
     }
 
     let resultado = if pal.conversando {
@@ -108,6 +119,10 @@ struct Pal<E: BufRead, S: Write> {
     ultimo_objeto: Option<PathBuf>,
     /// Registro de esta conversación: `chat/chatN.log` en la carpeta de datos.
     chat: Option<std::fs::File>,
+    /// Con la API conectada, todo lo que no sea un pedido de la compu se charla.
+    modo_charla: bool,
+    /// Últimos mensajes de la charla: `("user" | "assistant", texto)`.
+    historial: Vec<(&'static str, String)>,
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
@@ -206,6 +221,44 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         ) {
             return self.segundo_plano();
         }
+        if !matches!(
+            primera,
+            "corregir" | "olvidar" | "aprendido" | "reporte" | "pensa"
+        ) {
+            self.ultima = Some(texto.to_string());
+        }
+        if matches!(
+            normal.as_str(),
+            "charla"
+                | "modo charla"
+                | "hablemos"
+                | "charlemos"
+                | "quiero charlar"
+                | "quiero hablar"
+                | "hablar"
+                | "charlar"
+                | "hablame"
+                | "charlame"
+                | "activa la charla"
+                | "activar charla"
+        ) {
+            return self.activar_charla(true);
+        }
+        if matches!(
+            normal.as_str(),
+            "charla off"
+                | "basta de charla"
+                | "modo comandos"
+                | "dejemos de hablar"
+                | "no quiero hablar"
+                | "no hablemos mas"
+                | "chau charla"
+                | "fin de la charla"
+                | "sin charla"
+                | "desactiva la charla"
+        ) {
+            return self.activar_charla(false);
+        }
         match primera {
             "pensa" if resto.is_empty() => {
                 return self.decir("Poné una frase después: «pensa quiero dibujar».")
@@ -241,6 +294,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
         if self.sobre_objeto(&normal)? {
             return Ok(());
+        }
+        if let Some(a) = archivos::interpretar(texto.trim(), &normal) {
+            return self.archivos(a);
         }
         if let Some(a) = acciones::interpretar(texto.trim(), &normal) {
             if self.accion(a)? {
@@ -289,7 +345,6 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                         return self.ejecutar(orden);
                     }
                 }
-                self.ultima = Some(texto.to_string());
                 self.adivinar(texto)
             }
             orden => self.ejecutar(orden),
@@ -805,10 +860,39 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         if es_accion && normalizar(texto).split_whitespace().next() == Some("no") {
             return self.decir("Perfecto, no hago nada.");
         }
-        if seguridad < SEGURIDAD_MINIMA || ventaja < VENTAJA_MINIMA {
+        let dudosa = seguridad < SEGURIDAD_MINIMA || ventaja < VENTAJA_MINIMA;
+        // En modo charla, lo que no es un pedido de la compu se conversa con la API.
+        if self.modo_charla
+            && (dudosa
+                || matches!(
+                    intencion,
+                    Intencion::Saber
+                        | Intencion::Nada
+                        | Intencion::Saludo
+                        | Intencion::Estado
+                        | Intencion::Gracias
+                        | Intencion::Despedida
+                        | Intencion::Identidad
+                        | Intencion::Chiste
+                        | Intencion::Queja
+                        | Intencion::Internet
+                        | Intencion::Animo
+                ))
+        {
+            return self.charlar_api(texto);
+        }
+        if dudosa {
             return self.ensenar(texto);
         }
+        self.actuar(texto, intencion, seguridad)
+    }
 
+    /// Hace lo que corresponde a una intención ya decidida.
+    fn actuar(&mut self, texto: &str, intencion: Intencion, seguridad: f32) -> io::Result<()> {
+        let es_accion = matches!(
+            intencion,
+            Intencion::Abrir | Intencion::Buscar | Intencion::Ordenar | Intencion::Deshacer
+        );
         match intencion {
             Intencion::Capacidades => self.ayuda(),
             Intencion::Saber => self.saber_api(texto, false),
@@ -1137,20 +1221,23 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         if !self.conversando {
             return self.decir("No entendí.");
         }
-        self.decir(
-            "Enseñame: ¿qué querías? 1) abrir  2) buscar  3) ordenar  4) deshacer  5) nada",
-        )?;
+        self.decir("Enseñame: ¿qué querías? (número o nombre)")?;
+        for fila in OPCIONES_ENSENAR.chunks(3) {
+            let linea: Vec<String> = fila
+                .iter()
+                .map(|(n, etiqueta, _)| format!("{:>2}) {etiqueta:<22}", n))
+                .collect();
+            self.decir(&format!("  {}", linea.join("")))?;
+        }
         let respuesta = self
-            .preguntar(
-                "O escribí: calculo, hora, fecha, saludo, animo, internet... (Enter = saltear) ",
-            )?
+            .preguntar("Elegí (Enter = saltear; «1 paint» = abrir paint): ")?
             .map(|r| normalizar(&r))
             .unwrap_or_default();
         // «1 paint»: la intención y, de paso, qué abrir.
         let (clave, objetivo) = respuesta
             .split_once(' ')
             .unwrap_or((respuesta.as_str(), ""));
-        if clave == "1" && !objetivo.is_empty() {
+        if matches!(clave, "1" | "abrir") && !objetivo.is_empty() {
             if let Err(e) = self.cerebro.aprender(texto, Intencion::Abrir) {
                 self.decir(&format!("No pude guardarlo: {e}"))?;
             } else {
@@ -1158,19 +1245,30 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             }
             return self.abrir(objetivo);
         }
-        let intencion = match respuesta.as_str() {
-            "" => return self.decir("Lo dejo ahí."),
-            "1" => Intencion::Abrir,
-            "2" => Intencion::Buscar,
-            "3" => Intencion::Ordenar,
-            "4" => Intencion::Deshacer,
-            "5" => Intencion::Nada,
-            nombre => match cerebro::TODAS.iter().find(|t| t.1 == nombre) {
-                Some(t) => t.0,
-                None => return self.decir("Esa no la conozco, lo dejo ahí."),
-            },
-        };
-        self.confirmada(texto, intencion)
+        if respuesta.is_empty() {
+            return self.decir("Lo dejo ahí.");
+        }
+        let numero = respuesta.parse::<usize>().ok();
+        let elegida = OPCIONES_ENSENAR
+            .iter()
+            .find(|(n, _, _)| Some(*n) == numero)
+            .map(|o| o.2)
+            .or_else(|| {
+                ALIAS_ENSENAR
+                    .iter()
+                    .find(|(p, _)| *p == respuesta)
+                    .map(|(_, i)| *i)
+            })
+            .or_else(|| {
+                cerebro::TODAS
+                    .iter()
+                    .find(|t| t.1 == respuesta)
+                    .map(|t| t.0)
+            });
+        match elegida {
+            Some(i) => self.confirmada(texto, i),
+            None => self.decir("Esa opción no la conozco, lo dejo ahí."),
+        }
     }
 
     /// Guarda el ejemplo y, si puede completar los datos, actúa.
@@ -1179,10 +1277,19 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             Ok(()) => self.decir("Anotado, lo aprendo.")?,
             Err(e) => self.decir(&format!("No pude guardarlo: {e}"))?,
         }
-        match completar(texto, intencion) {
-            Some(orden) => self.ejecutar(orden),
-            None if intencion == Intencion::Nada => Ok(()),
-            None => self.decir("Me falta saber sobre qué. Decímelo así: «abrí ...» o «buscá ...»."),
+        match intencion {
+            Intencion::Nada => Ok(()),
+            Intencion::Abrir | Intencion::Buscar | Intencion::Ordenar => {
+                match completar(texto, intencion) {
+                    Some(orden) => self.ejecutar(orden),
+                    None => self.rellenar(texto, intencion),
+                }
+            }
+            Intencion::Deshacer => match completar(texto, intencion) {
+                Some(orden) => self.ejecutar(orden),
+                None => self.ejecutar(Orden::Deshacer(None)),
+            },
+            otra => self.actuar(texto, otra, 1.0),
         }
     }
 
@@ -1233,6 +1340,12 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         self.decir("           «cuánto pesa esta carpeta», «creá una carpeta Fotos», «ordená el escritorio»")?;
         self.decir("Archivos:  «creá un archivo notas.txt con el texto hola», «abrí notas.txt», «buscá el zip de mods»")?;
         self.decir("Programas: «abrí paint», «abrí la calculadora»")?;
+        self.decir(
+            "Mover:     «copiá foto.jpg a Fotos», «movelo a Docs», «renombrá a.pdf como b.pdf»,",
+        )?;
+        self.decir("           «lo último que descargué», «archivos de más de 500 mb» (pido confirmar antes)")?;
+        self.decir("Charla:    «charla» manda lo que no sea un pedido a la API; «basta de charla» la apaga")?;
+        self.decir("Recordar:  «recordame mañana a las 9 llamar al banco», «recordatorios», «cancelá el recordatorio 1»")?;
         self.decir("Sistema:   «mi ip», «espacio libre», «ram libre», «procesos», «cómo se llama mi compu»")?;
         self.decir("Día a día: «anotá comprar pan», «mis notas», «temporizador de 10 minutos»,")?;
         self.decir("           «recordame en media hora de sacar la pizza», «generame una contraseña de 20»,")?;
@@ -1282,7 +1395,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
     }
 }
 
-fn hace(edad: std::time::Duration) -> String {
+pub fn hace(edad: std::time::Duration) -> String {
     match edad.as_secs() {
         s if s < 90 => "un momento".to_string(),
         s if s < 5400 => format!("{} min", s / 60),
@@ -1349,7 +1462,7 @@ fn completar(texto: &str, intencion: Intencion) -> Option<Orden> {
 
 /// Abreviaturas de chat: «q hay aqui» → «que hay aca».
 fn expandir(texto: &str) -> String {
-    texto
+    colapsar_repeticiones(texto)
         .split_whitespace()
         .map(|w| match normalizar(w).as_str() {
             "q" => "que",
@@ -1360,6 +1473,61 @@ fn expandir(texto: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+/// Lo que se puede elegir al corregir: (número, etiqueta, intención).
+const OPCIONES_ENSENAR: &[(usize, &str, Intencion)] = &[
+    (1, "abrir un programa", Intencion::Abrir),
+    (2, "buscar un archivo", Intencion::Buscar),
+    (3, "ordenar una carpeta", Intencion::Ordenar),
+    (4, "deshacer", Intencion::Deshacer),
+    (5, "ir a una carpeta", Intencion::Ir),
+    (6, "ver qué hay", Intencion::Listar),
+    (7, "cuánto pesa", Intencion::Pesar),
+    (8, "crear carpeta", Intencion::CarpetaNueva),
+    (9, "crear archivo", Intencion::ArchivoNuevo),
+    (10, "datos de la PC", Intencion::Sistema),
+    (11, "anotar", Intencion::Nota),
+    (12, "temporizador", Intencion::Temporizador),
+    (13, "contraseña", Intencion::Clave),
+    (14, "sitio o búsqueda web", Intencion::Web),
+    (15, "armar un proyecto", Intencion::Proyecto),
+    (16, "hablar / preguntar", Intencion::Saber),
+    (17, "saludo", Intencion::Saludo),
+    (18, "gracias", Intencion::Gracias),
+    (19, "despedida", Intencion::Despedida),
+    (20, "ánimo / me siento mal", Intencion::Animo),
+    (21, "queja", Intencion::Queja),
+    (22, "quién sos", Intencion::Identidad),
+    (23, "qué sabés hacer", Intencion::Capacidades),
+    (24, "hora", Intencion::Hora),
+    (25, "fecha", Intencion::Fecha),
+    (26, "cuenta", Intencion::Calculo),
+    (27, "nada de eso", Intencion::Nada),
+];
+
+/// Palabras sueltas que también valen al corregir.
+const ALIAS_ENSENAR: &[(&str, Intencion)] = &[
+    ("hablar", Intencion::Saber),
+    ("charla", Intencion::Saber),
+    ("charlar", Intencion::Saber),
+    ("pregunta", Intencion::Saber),
+    ("preguntar", Intencion::Saber),
+    ("conversar", Intencion::Saber),
+    ("ayuda", Intencion::Capacidades),
+    ("ir", Intencion::Ir),
+    ("carpeta", Intencion::CarpetaNueva),
+    ("archivo", Intencion::ArchivoNuevo),
+    ("contrasena", Intencion::Clave),
+    ("recordar", Intencion::Temporizador),
+    ("aviso", Intencion::Temporizador),
+    ("anotar", Intencion::Nota),
+    ("internet", Intencion::Web),
+    ("sitio", Intencion::Web),
+    ("peso", Intencion::Pesar),
+    ("ver", Intencion::Listar),
+    ("nada", Intencion::Nada),
+    ("ninguna", Intencion::Nada),
+];
 
 /// Abre `chat/chatN.log` (N = el siguiente número libre). Nunca pisa uno existente.
 fn abrir_chat() -> Option<std::fs::File> {
@@ -1386,4 +1554,41 @@ fn abrir_chat() -> Option<std::fs::File> {
         .map_or(0, |d| d.as_secs());
     let _ = writeln!(f, "# conversación iniciada (unix {ahora})");
     Some(f)
+}
+
+/// «holaaaa» → «hola», «nooooo» → «no»: ninguna palabra real repite 3 veces una letra
+/// (salvo «www», que se respeta; los números y signos no se tocan).
+fn colapsar_repeticiones(texto: &str) -> String {
+    let c: Vec<char> = texto.chars().collect();
+    let mut salida = String::with_capacity(texto.len());
+    let mut i = 0;
+    while i < c.len() {
+        let mut j = i;
+        while j < c.len() && c[j] == c[i] {
+            j += 1;
+        }
+        let racha = j - i;
+        if racha >= 3 && c[i].is_alphabetic() && !c[i].eq_ignore_ascii_case(&'w') {
+            salida.push(c[i]);
+        } else {
+            salida.extend(&c[i..j]);
+        }
+        i = j;
+    }
+    salida
+}
+
+#[cfg(test)]
+mod pruebas_texto {
+    use super::*;
+
+    #[test]
+    fn colapsa_letras_repetidas() {
+        assert_eq!(colapsar_repeticiones("holaaaa que taaal"), "hola que tal");
+        assert_eq!(colapsar_repeticiones("Nooooooo!!!!"), "No!!!!");
+        assert_eq!(
+            colapsar_repeticiones("www.google.com 1000 llamada"),
+            "www.google.com 1000 llamada"
+        );
+    }
 }

@@ -18,6 +18,12 @@ pub enum Diario {
     NotasPendientes,
     NotasBuscar(String),
     NotaHecha(usize),
+    Recordatorio {
+        cuando: i64,
+        texto: String,
+    },
+    RecordatoriosVer,
+    RecordatorioCancelar(usize),
     Temporizador {
         segundos: u64,
         aviso: String,
@@ -497,6 +503,39 @@ pub fn interpretar(original: &str, normal: &str) -> Option<Diario> {
     }
     let t = n.join(" ");
 
+    // Recordatorios con fecha y hora.
+    if let Some(f) = plataforma::ahora() {
+        if let Some((cuando, texto)) = crate::recordatorios::interpretar(
+            original,
+            normal,
+            f,
+            crate::recordatorios::desfase_local(),
+        ) {
+            return Some(Diario::Recordatorio { cuando, texto });
+        }
+    }
+    if matches!(
+        t.as_str(),
+        "recordatorios"
+            | "mis recordatorios"
+            | "ver recordatorios"
+            | "que recordatorios tengo"
+            | "mostrame los recordatorios"
+            | "mostrame mis recordatorios"
+            | "recordatorios pendientes"
+            | "que me tenes que recordar"
+    ) {
+        return Some(Diario::RecordatoriosVer);
+    }
+    if matches!(
+        n[0],
+        "cancela" | "cancelame" | "anula" | "borra" | "saca" | "elimina"
+    ) && n.contains(&"recordatorio")
+    {
+        if let Some(num) = n.iter().find_map(|w| w.parse::<usize>().ok()) {
+            return Some(Diario::RecordatorioCancelar(num));
+        }
+    }
     // Ver notas
     if matches!(
         t.as_str(),

@@ -78,7 +78,7 @@ const RELLENO: &[&str] = &[
     "te",
 ];
 
-fn destino(original: &[&str], normales: &[&str]) -> Option<Destino> {
+pub fn destino(original: &[&str], normales: &[&str]) -> Option<Destino> {
     let mut o = Vec::new();
     let mut n = Vec::new();
     for (a, b) in original.iter().zip(normales) {
@@ -789,13 +789,67 @@ pub fn medir(ruta: &Path, tope: Duration) -> Medida {
 }
 
 /// Lo que hay en una carpeta que se llama como `nombre` (sin importar tildes ni mayúsculas).
+/// Oculta o del sistema: en Windows por atributos, en Linux por empezar con punto.
+fn oculta(e: &fs::DirEntry) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if let Ok(m) = e.metadata() {
+            // FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
+            return m.file_attributes() & 0x6 != 0;
+        }
+    }
+    e.file_name().to_string_lossy().starts_with('.')
+}
+
+/// Cantidad mínima de cambios de letras para pasar de un texto a otro.
+pub fn distancia(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut fila: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut anterior = fila[0];
+        fila[0] = i;
+        for j in 1..=b.len() {
+            let tmp = fila[j];
+            fila[j] = (fila[j] + 1)
+                .min(fila[j - 1] + 1)
+                .min(anterior + usize::from(a[i - 1] != b[j - 1]));
+            anterior = tmp;
+        }
+    }
+    fila[b.len()]
+}
+
+/// El nombre más parecido (tipeo de una o dos letras) de entre `candidatos`, si es único.
+pub fn parecido<'a>(buscado: &str, candidatos: &'a [String]) -> Option<&'a String> {
+    let buscado = normalizar(buscado);
+    if buscado.chars().count() < 4 {
+        return None;
+    }
+    let tope = if buscado.chars().count() >= 7 { 2 } else { 1 };
+    let mut puntuados: Vec<(usize, &String)> = candidatos
+        .iter()
+        .map(|c| (distancia(&buscado, &normalizar(c)), c))
+        .filter(|(d, _)| *d > 0 && *d <= tope)
+        .collect();
+    puntuados.sort_by_key(|p| p.0);
+    match puntuados.as_slice() {
+        [(_, c)] => Some(c),
+        [(d1, c), (d2, _), ..] if d1 < d2 => Some(c),
+        _ => None,
+    }
+}
+
 pub fn entradas_como(carpeta: &Path, nombre: &str, solo_carpetas: bool) -> Vec<PathBuf> {
     let buscado = normalizar(nombre);
     let Ok(rd) = fs::read_dir(carpeta) else {
         return vec![];
     };
+    let con_punto = buscado.starts_with('.');
     let todas: Vec<PathBuf> = rd
         .flatten()
+        .filter(|e| con_punto || !oculta(e))
         .map(|e| e.path())
         .filter(|p| !solo_carpetas || p.is_dir())
         .collect();
@@ -825,6 +879,16 @@ pub fn entradas_como(carpeta: &Path, nombre: &str, solo_carpetas: bool) -> Vec<P
         .collect();
     if !sin_ext.is_empty() {
         return sin_ext;
+    }
+    // Los que empiezan igual van primero: «d» → Desktop, Documents, Downloads.
+    let mut empiezan: Vec<PathBuf> = todas
+        .iter()
+        .filter(|p| !buscado.is_empty() && nom(p).starts_with(&buscado))
+        .cloned()
+        .collect();
+    if !empiezan.is_empty() {
+        empiezan.sort();
+        return empiezan;
     }
     let palabras: Vec<&str> = buscado.split_whitespace().collect();
     let mut parecidas: Vec<PathBuf> = todas
@@ -1109,6 +1173,21 @@ mod pruebas {
                 texto: Some("hola mundo".into())
             })
         );
+    }
+
+    #[test]
+    fn distancia_y_parecidos() {
+        assert_eq!(distancia("adescargas", "descargas"), 1);
+        assert_eq!(distancia("hola", "hola"), 0);
+        let c = vec![
+            "Descargas".to_string(),
+            "Escritorio".to_string(),
+            "Documentos".to_string(),
+        ];
+        assert_eq!(parecido("adescargas", &c), Some(&c[0]));
+        assert_eq!(parecido("escritorioo", &c), Some(&c[1]));
+        assert_eq!(parecido("xyz", &c), None);
+        assert_eq!(parecido("zzzzzzzz", &c), None);
     }
 
     #[test]

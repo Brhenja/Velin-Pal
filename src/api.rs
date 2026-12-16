@@ -149,12 +149,27 @@ pub fn apagar() -> Result<(), String> {
     writeln!(f, "apagada").map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
 pub fn pedido_json(sistema: &str, usuario: &str, tope_tokens: u32) -> String {
+    pedido_mensajes(&[("system", sistema), ("user", usuario)], tope_tokens)
+}
+
+/// Pedido con una lista de mensajes `(rol, texto)`; los roles los fija este código.
+pub fn pedido_mensajes(mensajes: &[(&str, &str)], tope_tokens: u32) -> String {
+    let lista: Vec<String> = mensajes
+        .iter()
+        .map(|(rol, texto)| {
+            let rol = if matches!(*rol, "system" | "assistant") {
+                *rol
+            } else {
+                "user"
+            };
+            format!("{{\"role\":\"{rol}\",\"content\":{}}}", json::cadena(texto))
+        })
+        .collect();
     format!(
-        "{{\"model\":\"auto:smart\",\"max_tokens\":{tope_tokens},\"temperature\":0.3,\"messages\":[\
-         {{\"role\":\"system\",\"content\":{}}},{{\"role\":\"user\",\"content\":{}}}]}}",
-        json::cadena(sistema),
-        json::cadena(usuario)
+        "{{\"model\":\"auto:smart\",\"max_tokens\":{tope_tokens},\"temperature\":0.4,\"messages\":[{}]}}",
+        lista.join(",")
     )
 }
 
@@ -252,6 +267,14 @@ pub fn consultar(
     usuario: &str,
     tope_tokens: u32,
 ) -> Result<Respuesta, String> {
+    consultar_mensajes(cfg, &[("system", sistema), ("user", usuario)], tope_tokens)
+}
+
+pub fn consultar_mensajes(
+    cfg: &Config,
+    mensajes: &[(&str, &str)],
+    tope_tokens: u32,
+) -> Result<Respuesta, String> {
     let d = destino(&cfg.url)?;
     let direccion = (d.host.as_str(), d.puerto)
         .to_socket_addrs()
@@ -266,7 +289,7 @@ pub fn consultar(
     })?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(10)));
-    let cuerpo = pedido_json(sistema, usuario, tope_tokens);
+    let cuerpo = pedido_mensajes(mensajes, tope_tokens);
     let pedido = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nHost: {}:{}\r\nAuthorization: Bearer {}\r\n\
          Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\n\
@@ -318,6 +341,8 @@ pub fn consultar(
 }
 
 // ---------------------------------------------------------------- Preguntas
+
+pub const SISTEMA_CHARLA: &str = "Sos Velin Pal, un asistente de escritorio en español rioplatense (voseo): amable, directo y breve (máximo 4 líneas), en texto plano. Podés charlar de cualquier tema. Desde esta charla no tenés acceso a la computadora del usuario: si te pide hacer algo en su PC, decile que lo escriba como pedido (por ejemplo «andá a descargas», «anotá comprar pan», «abrí paint»).";
 
 pub const SISTEMA_PREGUNTA: &str =
     "Sos Velin Pal, un asistente de escritorio. Respondé en español rioplatense, \
