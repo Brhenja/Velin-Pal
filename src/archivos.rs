@@ -276,7 +276,7 @@ fn buscar_grandes(raiz: &Path, minimo: u64, limite: Duration) -> (Vec<(u64, Path
 }
 
 impl<E: BufRead, S: Write> Pal<E, S> {
-    fn pedir(&mut self, dato: Option<String>, pregunta: &str) -> io::Result<Option<String>> {
+    pub fn pedir(&mut self, dato: Option<String>, pregunta: &str) -> io::Result<Option<String>> {
         if let Some(d) = dato {
             return Ok(Some(d));
         }
@@ -292,7 +292,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         Ok(Some(r.trim().to_string()))
     }
 
-    fn origen_de(&mut self, texto: &str) -> io::Result<Option<PathBuf>> {
+    pub fn origen_de(&mut self, texto: &str) -> io::Result<Option<PathBuf>> {
         if ESO.contains(&normalizar(texto).as_str()) {
             return match self.ultimo_objeto.clone() {
                 Some(p) if p.exists() => Ok(Some(p)),
@@ -336,7 +336,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
     }
 
-    fn necesita_conversacion(&mut self) -> io::Result<bool> {
+    pub fn necesita_conversacion(&mut self) -> io::Result<bool> {
         if self.conversando {
             return Ok(false);
         }

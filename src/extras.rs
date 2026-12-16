@@ -17,6 +17,7 @@ pub fn vigilar_recordatorios() {
             let _ = io::stdout()
                 .write_all(format!("\n\x07*** RECORDATORIO: {} ***\n> ", r.texto).as_bytes());
             let _ = io::stdout().flush();
+            crate::voz::decir_siempre(&format!("Recordatorio. {}", r.texto));
             registrar("recordatorio", &format!("{} avisado", r.id), "ok");
             plataforma::despertar();
         }
@@ -164,6 +165,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                     let _ = io::stdout()
                         .write_all(format!("\n\x07*** AVISO: {texto} ***\n> ").as_bytes());
                     let _ = io::stdout().flush();
+                    crate::voz::decir_siempre(&format!("Aviso. {texto}"));
                     plataforma::despertar();
                     AVISOS_ACTIVOS.fetch_sub(1, Ordering::SeqCst);
                 });

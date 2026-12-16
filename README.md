@@ -78,3 +78,11 @@ MIT.
 - **Recordatorios con fecha y hora** (`recordame mañana a las 9 …`), con aviso mientras Velin Pal está abierto.
 - **«¿Quisiste decir…?»** para carpetas con errores de tipeo y lista numerada si hay varias parecidas.
 - Letras repetidas («holaaaa») se colapsan.
+
+## Novedades 1.2
+
+- **Voz** (`voz configurar C:\ruta\de\voz`): usa tu sintetizador [voz](https://github.com/Brhenja/voz) para decir las respuestas en voz alta, también avisos y recordatorios. Solo ejecuta el `voz.exe` que elegiste, sin shell, con el texto limpio como único dato (números en palabras, sin rutas ni listados). `voz probar`, `voz decir <frase>`, `voz apagar`, `voz activar`. Contraseñas y portapapeles nunca se dicen.
+- **Zip**: `comprimí fotos`, `descomprimí x.zip` (nombre nuevo, nunca pisa; Windows usa `tar.exe`, Linux `zip`/`unzip`).
+- **Portapapeles**: `copiá la ruta`, `copiá al portapapeles hola`, `qué tengo copiado`.
+- **`mostrame x.pdf en el explorador`** y **`abrí x.txt con el bloc de notas`** (lista cerrada de programas).
+- **`iniciá con windows`**: se agrega a `HKCU\...\Run` (sin administrador, con confirmación) y arranca oculta con `--fondo`.

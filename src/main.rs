@@ -21,7 +21,9 @@ mod ordenar;
 mod plan;
 mod plataforma;
 mod recordatorios;
+mod utiles;
 mod verdad;
+mod voz;
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -45,10 +47,15 @@ const EJECUTABLES: &[&str] = &[
 
 fn main() -> ExitCode {
     let inicio = Instant::now();
-    let argumentos: Vec<String> = std::env::args_os()
+    let mut argumentos: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    // `--fondo`: lo usa el arranque con Windows. Abre en modo conversación y se oculta enseguida.
+    let en_fondo = argumentos.len() == 1 && argumentos[0] == "--fondo";
+    if en_fondo {
+        argumentos.clear();
+    }
     let memoria = plataforma::carpeta_datos().map(|c| c.join("aprendido.txt"));
     let mut pal = Pal {
         cerebro: Cerebro::nuevo(memoria),
@@ -75,8 +82,12 @@ fn main() -> ExitCode {
             ));
         }
         extras::vigilar_recordatorios();
+        voz::encender_si_corresponde();
     }
 
+    if en_fondo {
+        let _ = pal.segundo_plano();
+    }
     let resultado = if pal.conversando {
         pal.conversar()
     } else {
@@ -128,6 +139,7 @@ struct Pal<E: BufRead, S: Write> {
 impl<E: BufRead, S: Write> Pal<E, S> {
     fn decir(&mut self, texto: &str) -> io::Result<()> {
         self.al_chat(texto);
+        voz::decir(texto);
         writeln!(self.salida, "{texto}")
     }
 
@@ -196,6 +208,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
                     continue;
                 }
                 self.decir("Chau.")?;
+                voz::esperar_fin(std::time::Duration::from_secs(10));
                 break;
             }
             self.atender(&texto)?;
@@ -259,6 +272,16 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         ) {
             return self.activar_charla(false);
         }
+        match normal.as_str() {
+            "activa la voz"
+            | "activar voz"
+            | "ponete la voz"
+            | "habla en voz alta"
+            | "hablame en voz alta" => return self.voz_comando("activar", texto),
+            "apaga la voz" | "callate" | "silencio" | "sin voz" | "desactiva la voz"
+            | "apagar voz" => return self.voz_comando("apagar", texto),
+            _ => {}
+        }
         match primera {
             "pensa" if resto.is_empty() => {
                 return self.decir("Poné una frase después: «pensa quiero dibujar».")
@@ -266,6 +289,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "pensa" => return self.mostrar_pensamiento(resto),
             "apps" => return self.listar(resto),
             "api" => return self.api_comando(resto),
+            "voz" => return self.voz_comando(resto, texto),
             "reporte" if resto.is_empty() => return self.reporte(),
             _ if normal.contains("linker") || normal.contains("link.exe") => {
                 return self.ayuda_linker();
@@ -294,6 +318,9 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         }
         if self.sobre_objeto(&normal)? {
             return Ok(());
+        }
+        if let Some(u) = utiles::interpretar(texto.trim(), &normal) {
+            return self.util(u);
         }
         if let Some(a) = archivos::interpretar(texto.trim(), &normal) {
             return self.archivos(a);
@@ -1344,6 +1371,11 @@ impl<E: BufRead, S: Write> Pal<E, S> {
             "Mover:     «copiá foto.jpg a Fotos», «movelo a Docs», «renombrá a.pdf como b.pdf»,",
         )?;
         self.decir("           «lo último que descargué», «archivos de más de 500 mb» (pido confirmar antes)")?;
+        self.decir("Útiles:    «comprimí fotos», «descomprimí x.zip», «copiá la ruta», «qué tengo copiado»,")?;
+        self.decir(
+            "           «abrí notas.txt con el bloc de notas», «mostrame x.pdf en el explorador»,",
+        )?;
+        self.decir("           «iniciá con windows» (arranca oculta; Ctrl+Alt+V la trae)")?;
         self.decir("Charla:    «charla» manda lo que no sea un pedido a la API; «basta de charla» la apaga")?;
         self.decir("Recordar:  «recordame mañana a las 9 llamar al banco», «recordatorios», «cancelá el recordatorio 1»")?;
         self.decir("Sistema:   «mi ip», «espacio libre», «ram libre», «procesos», «cómo se llama mi compu»")?;
@@ -1352,6 +1384,7 @@ impl<E: BufRead, S: Write> Pal<E, S> {
         self.decir("           «abrí youtube», «buscá recetas en google», «10 km en millas», «cuánto es 12 por 7»")?;
         self.decir("Segundo plano: «segundo plano» oculta la ventana; Ctrl+Alt+V la trae de vuelta (Windows).")?;
         self.decir("Con IA (opcional, por FreeLLMAPI): preguntas generales y «haceme un proyecto de una página web».")?;
+        self.decir("voz            decir mis respuestas en voz alta con tu sintetizador «voz»")?;
         self.decir(
             "api            conectar o probar FreeLLMAPI;  ia <pregunta>  se la hace directo",
         )?;
